@@ -12,9 +12,18 @@ dependencies = []
 [project.scripts]
 mailroom-live = "mailroom_live:main"
 
+[dependency-groups]
+dev = [
+    "pyright>=1.1.414",
+    "pytest>=9.2.0",
+]
+
 [build-system]
 requires = ["uv_build>=0.13.10,<0.14.0"]
 build-backend = "uv_build"
 
 [tool.uv]
 link-mode = "copy"
+
+[tool.pyright]
+typeCheckingMode = "strict"
