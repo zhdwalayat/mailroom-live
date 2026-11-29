@@ -25,5 +25,8 @@ build-backend = "uv_build"
 [tool.uv]
 link-mode = "copy"
 
+[tool.pytest.ini_options]
+python_files = ["check.py", "test_*.py"]
+
 [tool.pyright]
 typeCheckingMode = "strict"
