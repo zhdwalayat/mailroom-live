@@ -7,7 +7,7 @@ import pytest
 from mailroom_live.mailroom import (
     DEFAULT_FILE,
     FILE_SETTING,
-    extract_emails,
+    count_emails,
     find_problems,
     group_subscribers,
     main,
@@ -29,9 +29,9 @@ def test_read_file_returns_string() -> None:
 
 
 def test_total_number_of_emails_is_24() -> None:
-    emails = extract_emails(read_file(DATA_FILE))
+    total = count_emails(read_file(DATA_FILE))
 
-    assert len(emails) == 24
+    assert total == 24
 
 
 def test_setting_given_returns_that_path(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -39,6 +39,11 @@ def extract_emails(text: str) -> list[str]:
     return [row["email"] for row in reader if row["email"]]
 
 
+def count_emails(text: str) -> int:
+    """Return the number of non-empty email addresses in the CSV text."""
+    return len(extract_emails(text))
+
+
 def _is_date(value: str) -> bool:
     """Return True if the value is a real date written as YYYY-MM-DD."""
     if not DATE_PATTERN.fullmatch(value):
@@ -119,6 +124,6 @@ def main() -> None:
             print(f"- {problem}")
         sys.exit(1)
 
-    print(f"Checked {len(extract_emails(text))} subscribers. No problems found.")
+    print(f"Checked {count_emails(text)} subscribers. No problems found.")
     for group, members in group_subscribers(text).items():
         print(f"- {group}: {len(members)}")
