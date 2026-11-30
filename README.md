@@ -1,4 +1,4 @@
-# mailroom-live
+# mailroom-live-sparklett
 
 A small Python program that checks a subscriber list stored in a CSV file and
 counts the subscribers in each group.
@@ -21,8 +21,8 @@ It **does not send email**.
 ## Setup
 
 ```bash
-git clone https://github.com/zhdwalayat/mailroom-live.git
-cd mailroom-live
+git clone https://github.com/zhdwalayat/mailroom-live-sparklett.git
+cd mailroom-live-sparklett
 uv sync
 ```
 
@@ -139,7 +139,7 @@ Rules for AI coding agents are in [AGENTS.md](AGENTS.md).
 ## Project layout
 
 ```text
-mailroom-live/
+mailroom-live-sparklett/
 ├── src/mailroom_live/
 │   ├── __init__.py          entry point for the mailroom-live command
 │   └── mailroom.py          reads, checks and groups subscribers
