@@ -1,2 +1,5 @@
-def main() -> None:
-    print("Hello from mailroom-live!")
+"""Check the mailroom subscriber list."""
+
+from mailroom_live.mailroom import main
+
+__all__ = ["main"]
