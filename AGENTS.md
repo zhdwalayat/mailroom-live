@@ -13,6 +13,7 @@ Instructions for AI coding agents working in this repository.
 
 - `src/mailroom_live/` - package source code; the program logic is in `mailroom.py`
 - `check.py` - tests
+- `tests/data/` - made-up sample data for the tests
 - `data/` - local subscriber data, ignored by Git
 - `MAILROOM_SUBSCRIBERS_FILE` - environment variable that sets the subscriber file location (default: `data/subscribers.csv`)
 - `pyproject.toml` - project settings, dependencies and Pyright configuration
@@ -33,6 +34,6 @@ Instructions for AI coding agents working in this repository.
 - Add type hints to all function parameters and return values.
 - Add dependencies with `uv add <package>`, or `uv add --dev <package>` for development tools.
 - Do not edit `uv.lock` by hand.
-- Tests use pytest and live in `check.py`. They read `data/subscribers.csv`, which must hold only made-up data.
+- Tests use pytest and live in `check.py`. They read `tests/data/subscribers.csv`, which must hold only made-up data.
 - Never commit secrets such as API keys or `.env` files.
 - Never commit, open or print real subscriber data.

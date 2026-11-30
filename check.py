@@ -15,7 +15,7 @@ from mailroom_live.mailroom import (
     subscribers_file,
 )
 
-DATA_FILE = Path(__file__).parent / "data" / "subscribers.csv"
+DATA_FILE = Path(__file__).parent / "tests" / "data" / "subscribers.csv"
 
 HEADER = "first_name,last_name,email,group,joined_on,consent\n"
 GOOD_ROW = "Sam,Lee,sam.lee@example.com,tea-curious,2026-09-14,waitlist form\n"
