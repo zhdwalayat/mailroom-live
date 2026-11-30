@@ -159,10 +159,16 @@ mailroom-live/
 - Git ignores the `data/` folder at the top of the project. It does not protect
   real data saved elsewhere inside the project.
 - The program's check results show line numbers and group names, not subscriber
-  names or email addresses.
+  names or email addresses. Group names are printed exactly as written (apart
+  from surrounding spaces), so check that the `group` column holds no personal
+  details before sharing the output.
 - Use only made-up data in tests, code, commit messages and issues.
 
 ## Limitations
 
 - The email check looks at the format only, not whether the address exists.
 - The consent check only confirms that the field is filled.
+
+## How I learn
+
+- Explain in simple words, define any new term, and give one short example.

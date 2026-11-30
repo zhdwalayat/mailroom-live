@@ -37,3 +37,9 @@ Instructions for AI coding agents working in this repository.
 - Tests use pytest and live in `check.py`. They read `tests/data/subscribers.csv`, which must hold only made-up data.
 - Never commit secrets such as API keys or `.env` files.
 - Never commit, open or print real subscriber data.
+
+## How I learn
+
+- My reference book: <https://agentfactory.panaversity.org/>
+- I have completed up to 13.9 of that book.
+- Explain in simple words, define any new term, and give one short example.
