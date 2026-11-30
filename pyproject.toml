@@ -1,5 +1,5 @@
 [project]
-name = "mailroom-live"
+name = "mailroom-live-sparklett"
 version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
@@ -24,6 +24,10 @@ build-backend = "uv_build"
 
 [tool.uv]
 link-mode = "copy"
+
+[tool.uv.build-backend]
+# The code folder keeps its shorter name, src/mailroom_live.
+module-name = "mailroom_live"
 
 [tool.pytest.ini_options]
 python_files = ["check.py", "test_*.py"]

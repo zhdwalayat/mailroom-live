@@ -4,7 +4,7 @@ Instructions for AI coding agents working in this repository.
 
 ## Project
 
-- Name: `mailroom-live`
+- Name: `mailroom-live-sparklett`
 - Language: Python 3.15 (`requires-python = ">=3.15"`)
 - Package manager: [uv](https://docs.astral.sh/uv/)
 - Current state: early development. The program reads the subscriber CSV, reports mistakes in it and counts the subscribers in each group.
