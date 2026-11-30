@@ -10,7 +10,8 @@ It **does not send email**.
 1. Reads the subscriber CSV file.
 2. Checks it for mistakes.
 3. If there are none, prints the number of subscribers and the size of each group.
-4. If there are some, lists them by line number and stops with exit code 1.
+4. If there are some, lists them, with line numbers for row mistakes, and stops
+   with exit code 1.
 
 ## Requirements
 
@@ -34,6 +35,13 @@ PowerShell:
 ```powershell
 $env:MAILROOM_SUBSCRIBERS_FILE = "tests/data/subscribers.csv"
 uv run mailroom-live
+```
+
+Then remove the setting. Otherwise, later runs in the same window keep checking
+the sample:
+
+```powershell
+Remove-Item Env:MAILROOM_SUBSCRIBERS_FILE
 ```
 
 macOS or Linux:
@@ -67,11 +75,7 @@ uv run mailroom-live
 ```
 
 The PowerShell setting lasts until you close that window. To stop using it
-sooner:
-
-```powershell
-Remove-Item Env:MAILROOM_SUBSCRIBERS_FILE
-```
+sooner, run the `Remove-Item` command shown above.
 
 ## File format
 
@@ -95,8 +99,12 @@ Ayesha,Khan,ayesha.khan@example.com,tea-curious,2026-09-14,waitlist form
 Each line must also have the same number of values as the header. Put double
 quotes around a value that contains a comma. Blank lines are skipped.
 
-Groups are taken from the file, so a misspelled group name appears as a separate
-group. Check the printed list.
+Groups are taken from the file. Capital letters matter, so `gift-buyers` and
+`Gift-buyers` are counted as separate groups, and so is a misspelled name. Check
+the printed list.
+
+A file with only the header line passes the checks and reports
+`Checked 0 subscribers. No problems found.`
 
 ## Problems and errors
 
@@ -124,7 +132,7 @@ Cannot read missing.csv: [Errno 2] No such file or directory: 'missing.csv'
 | Type check (strict) | `uv run pyright` |
 
 The tests are in `check.py` and can also be run with `uv run python check.py`.
-They read only the made-up data in `tests/data/`.
+They use only made-up data and never read `data/`.
 
 Rules for AI coding agents are in [AGENTS.md](AGENTS.md).
 
