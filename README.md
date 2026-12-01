@@ -77,6 +77,43 @@ uv run mailroom-live
 The PowerShell setting lasts until you close that window. To stop using it
 sooner, run the `Remove-Item` command shown above.
 
+## Date commands
+
+The **run date** is the date the program treats as today. Both commands accept
+`--run-date YYYY-MM-DD`. Without it, they use today's date.
+
+### Count recent subscribers
+
+```powershell
+uv run mailroom-live subscribers --since-days 30 --run-date 2026-11-20
+```
+
+Output with the sample data:
+
+```text
+7 subscribers joined in the last 30 days (run date 2026-11-20).
+```
+
+- The count covers both end dates, here 2026-10-21 and 2026-11-20. People who
+  joined after the run date are not counted.
+- `--since-days` is required. Use a whole number, 0 or more.
+- The file is checked first. If it has mistakes, they are listed and nothing is
+  counted.
+
+### Show the next send date
+
+```powershell
+uv run mailroom-live next-send --run-date 2026-11-20
+```
+
+```text
+Next send: 2026-12-07
+```
+
+The next send is the first Monday of the month after the run date's month. For
+example, the run date 2026-12-01 gives 2027-01-04, not 2026-12-07. This command
+does not read the subscriber file or send email.
+
 ## File format
 
 A comma-separated file saved as UTF-8, with a header line and one subscriber on
@@ -131,8 +168,8 @@ Cannot read missing.csv: [Errno 2] No such file or directory: 'missing.csv'
 | Run the tests | `uv run pytest` |
 | Type check (strict) | `uv run pyright` |
 
-The tests are in `check.py` and can also be run with `uv run python check.py`.
-They use only made-up data and never read `data/`.
+The tests are pytest tests in `tests/`, one for each behavior. They use only
+made-up data and never read `data/`.
 
 Rules for AI coding agents are in [AGENTS.md](AGENTS.md).
 
@@ -142,11 +179,14 @@ Rules for AI coding agents are in [AGENTS.md](AGENTS.md).
 mailroom-live-sparklett/
 ├── src/mailroom_live/
 │   ├── __init__.py          entry point for the mailroom-live command
-│   └── mailroom.py          reads, checks and groups subscribers
-├── tests/data/
-│   └── subscribers.csv      made-up sample data
+│   ├── cli.py               reads the command line and today's date
+│   └── mailroom.py          reads, checks and counts subscribers; works out dates
+├── tests/
+│   ├── test_cli.py          tests for the command line
+│   ├── test_mailroom.py     tests for the logic
+│   └── data/
+│       └── subscribers.csv  made-up sample data
 ├── data/                    your local data (not in Git)
-├── check.py                 tests
 ├── pyproject.toml           project, pytest and Pyright settings
 ├── uv.lock                  locked dependency versions
 ├── AGENTS.md                rules for AI coding agents

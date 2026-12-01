@@ -11,8 +11,8 @@ Instructions for AI coding agents working in this repository.
 
 ## Layout
 
-- `src/mailroom_live/` - package source code; the program logic is in `mailroom.py`
-- `check.py` - tests
+- `src/mailroom_live/` - package source code; the program logic is in `mailroom.py` and the command line is in `cli.py`
+- `tests/` - pytest tests: `test_mailroom.py` for the logic, `test_cli.py` for the command line
 - `tests/data/` - made-up sample data for the tests
 - `data/` - local subscriber data, ignored by Git
 - `MAILROOM_SUBSCRIBERS_FILE` - environment variable that sets the subscriber file location (default: `data/subscribers.csv`)
@@ -32,14 +32,16 @@ Instructions for AI coding agents working in this repository.
 
 - Type checking is `strict`. `uv run pyright` must report 0 errors before work is done.
 - Add type hints to all function parameters and return values.
+- Never read today's date inside the logic. Pass the run date in. Only the command line (`cli.py`) may read today's date.
 - Add dependencies with `uv add <package>`, or `uv add --dev <package>` for development tools.
 - Do not edit `uv.lock` by hand.
-- Tests use pytest and live in `check.py`. They read `tests/data/subscribers.csv`, which must hold only made-up data.
+- The checks are now pytest tests in `tests/`. Write one test per behavior and name it for the behavior it checks. Tests that need sample data read `tests/data/subscribers.csv`, which must hold only made-up data.
 - Never commit secrets such as API keys or `.env` files.
 - Never commit, open or print real subscriber data.
+- When something breaks, show me the full error before changing anything.
 
 ## How I learn
 
 - My reference book: <https://agentfactory.panaversity.org/>
-- I have completed up to 13.9 of that book.
+- I have completed up to 13.11 of that book.
 - Explain in simple words, define any new term, and give one short example.

@@ -30,7 +30,7 @@ link-mode = "copy"
 module-name = "mailroom_live"
 
 [tool.pytest.ini_options]
-python_files = ["check.py", "test_*.py"]
+testpaths = ["tests"]
 
 [tool.pyright]
 typeCheckingMode = "strict"
