@@ -1,7 +1,8 @@
 # mailroom-live-sparklett
 
-A small Python program that checks a subscriber list stored in a CSV file and
-counts the subscribers in each group.
+A small Python program that checks a subscriber list stored in a CSV file,
+counts the subscribers in each group and checks an email issue before it goes
+out.
 
 It **does not send email**.
 
@@ -114,6 +115,34 @@ The next send is the first Monday of the month after the run date's month. For
 example, the run date 2026-12-01 gives 2027-01-04, not 2026-12-07. This command
 does not read the subscriber file or send email.
 
+## Check an email issue
+
+```powershell
+uv run mailroom.py check issues/issue-01.md
+```
+
+If the issue follows [the email rules](docs/email-rules.md), the command prints
+this and exits with code 0:
+
+```text
+OK
+```
+
+Otherwise it prints each problem on its own line and exits with code 1. For
+example, for an issue without a greeting or a footer:
+
+```text
+Greeting is missing: no body line starts with "Hi "
+Footer needs both {{company_address}} and {{unsubscribe_url}}
+```
+
+If the file cannot be read, the command says why and exits with code 1.
+
+`OK` means only that the rules passed. It does not mean the email is ready to
+send: placeholders such as `{{offer}}` and example links are accepted. Every
+`http://` or `https://` in the body counts as a link, so a link whose visible
+text is also its address counts twice.
+
 ## File format
 
 A comma-separated file saved as UTF-8, with a header line and one subscriber on
@@ -168,8 +197,8 @@ Cannot read missing.csv: [Errno 2] No such file or directory: 'missing.csv'
 | Run the tests | `uv run pytest` |
 | Type check (strict) | `uv run pyright` |
 
-The tests are pytest tests in `tests/`, one for each behavior. They use only
-made-up data and never read `data/`.
+The tests are pytest tests in `tests/`, one for each behavior. They use made-up
+subscriber data, read `issues/issue-01.md` and never read `data/`.
 
 Rules for AI coding agents are in [AGENTS.md](AGENTS.md).
 
@@ -180,13 +209,18 @@ mailroom-live-sparklett/
 ├── src/mailroom_live/
 │   ├── __init__.py          entry point for the mailroom-live command
 │   ├── cli.py               reads the command line and today's date
-│   └── mailroom.py          reads, checks and counts subscribers; works out dates
+│   └── mailroom.py          checks subscribers and issues; works out dates
 ├── tests/
 │   ├── test_cli.py          tests for the command line
 │   ├── test_mailroom.py     tests for the logic
 │   └── data/
 │       └── subscribers.csv  made-up sample data
 ├── data/                    your local data (not in Git)
+├── docs/
+│   └── email-rules.md       what an email issue must contain
+├── issues/
+│   └── issue-01.md          the first email issue
+├── mailroom.py              lets "uv run mailroom.py" start the program
 ├── pyproject.toml           project, pytest and Pyright settings
 ├── uv.lock                  locked dependency versions
 ├── AGENTS.md                rules for AI coding agents

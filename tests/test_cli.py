@@ -10,6 +10,16 @@ from mailroom_live import cli
 from mailroom_live.mailroom import FILE_SETTING
 
 DATA_FILE = Path(__file__).parent / "data" / "subscribers.csv"
+FIRST_ISSUE = Path(__file__).parent.parent / "issues" / "issue-01.md"
+
+# No greeting and no footer.
+ISSUE_WITH_TWO_PROBLEMS = (
+    "Subject: Sparkletts home delivery starts Monday\n"
+    "Preview: Your first bottle arrives on Monday.\n"
+    "\n"
+    "Good news, {{first_name}}.\n"
+    "https://sparkletts.example/delivery\n"
+)
 
 
 class FixedDate(date):
@@ -76,6 +86,36 @@ def test_next_send_command_uses_today_without_run_date(
     cli.main(["next-send"])
 
     assert capsys.readouterr().out == "Next send: 2026-12-07\n"
+
+
+def test_check_command_prints_ok_for_a_good_issue(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    cli.main(["check", str(FIRST_ISSUE)])
+
+    assert capsys.readouterr().out == "OK\n"
+
+
+def test_check_command_prints_each_problem_on_its_own_line(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    issue = tmp_path / "issue.md"
+    issue.write_text(ISSUE_WITH_TWO_PROBLEMS, encoding="utf-8")
+
+    with pytest.raises(SystemExit):
+        cli.main(["check", str(issue)])
+
+    assert len(capsys.readouterr().out.splitlines()) == 2
+
+
+def test_check_command_exits_with_code_1_for_problems(tmp_path: Path) -> None:
+    issue = tmp_path / "issue.md"
+    issue.write_text(ISSUE_WITH_TWO_PROBLEMS, encoding="utf-8")
+
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["check", str(issue)])
+
+    assert stopped.value.code == 1
 
 
 def test_cli_rejects_run_date_not_in_calendar() -> None:

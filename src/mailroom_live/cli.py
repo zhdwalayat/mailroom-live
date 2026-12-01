@@ -5,8 +5,10 @@ receives the run date from here.
 """
 
 import argparse
+import sys
 from collections.abc import Sequence
 from datetime import date
+from pathlib import Path
 
 from mailroom_live import mailroom
 
@@ -44,7 +46,24 @@ def _parser() -> argparse.ArgumentParser:
     )
     subscribers.add_argument("--since-days", type=_day_count, required=True)
     commands.add_parser("next-send", parents=[shared], help="show the next send date")
+    check = commands.add_parser("check", help="check an issue against the email rules")
+    check.add_argument("issue_file", type=Path)
     return parser
+
+
+def _check_issue_file(path: Path) -> None:
+    """Print every problem in an issue file and exit with 1, or print OK."""
+    try:
+        text = mailroom.read_file(path)
+    except (OSError, UnicodeDecodeError) as error:
+        sys.exit(f"Cannot read {path}: {error}")
+
+    problems = mailroom.check_issue(text)
+    for problem in problems:
+        print(problem)
+    if problems:
+        sys.exit(1)
+    print("OK")
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -52,6 +71,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     arguments = _parser().parse_args(argv)
     if arguments.command is None:
         mailroom.main()
+        return
+    if arguments.command == "check":
+        _check_issue_file(arguments.issue_file)
         return
 
     run_date: date = arguments.run_date or date.today()
