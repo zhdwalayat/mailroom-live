@@ -15,6 +15,9 @@ COLUMNS = ("first_name", "last_name", "email", "group", "joined_on", "consent")
 EMAIL_PATTERN = re.compile(r"[^@\s,]+@[^@\s,]+\.[^@\s,]+")
 DATE_PATTERN = re.compile(r"\d{4}-\d{2}-\d{2}")
 
+SUBJECT_PREFIX = "Subject:"
+SUBJECT_LIMIT = 50  # the longest subject allowed, in characters
+
 
 def subscribers_file() -> Path:
     """Return the subscriber file location.
@@ -128,6 +131,27 @@ def next_send_date(run_date: date) -> date:
     next_month = (run_date.replace(day=1) + timedelta(days=32)).replace(day=1)
     # weekday() numbers Monday as 0.
     return next_month + timedelta(days=-next_month.weekday() % 7)
+
+
+def check_subject(issue_text: str) -> list[str]:
+    """Return the problems with an issue's subject, empty when it is fine.
+
+    The subject is the text after "Subject:" on the first line that starts with
+    it. Spaces around the subject are not counted.
+    """
+    for line in issue_text.splitlines():
+        if line.startswith(SUBJECT_PREFIX):
+            subject = line.removeprefix(SUBJECT_PREFIX).strip()
+            break
+    else:
+        return ["Subject line is missing"]
+
+    if not subject:
+        return ["Subject is empty"]
+    if len(subject) > SUBJECT_LIMIT:
+        length = len(subject)
+        return [f"Subject is too long: {length} characters, limit {SUBJECT_LIMIT}"]
+    return []
 
 
 def read_checked_file() -> str:
