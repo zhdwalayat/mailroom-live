@@ -8,6 +8,7 @@ import pytest
 from mailroom_live.mailroom import (
     DEFAULT_FILE,
     FILE_SETTING,
+    check_subject,
     count_emails,
     find_problems,
     group_subscribers,
@@ -259,3 +260,54 @@ def test_next_send_date_is_first_monday_of_next_month() -> None:
 
 def test_next_send_date_moves_on_when_run_date_is_a_first_monday() -> None:
     assert next_send_date(date(2026, 12, 7)) == date(2027, 1, 4)
+
+
+# The issue's subject. The cases and their answers were chosen by the project owner.
+
+
+def test_check_subject_accepts_a_good_subject() -> None:
+    issue = "Subject: Sparkletts home delivery starts Monday\n\nHi there,\n"
+
+    assert check_subject(issue) == []
+
+
+def test_check_subject_accepts_50_characters() -> None:
+    issue = "Subject: Your 19 L Big Bottle arrives at your door, Monday.\n\nHi there,\n"
+
+    assert check_subject(issue) == []
+
+
+def test_check_subject_reports_51_characters_as_too_long() -> None:
+    issue = "Subject: Your 19 L Big Bottle arrives at your door on Monday\n\nHi there,\n"
+
+    problems = check_subject(issue)
+
+    assert len(problems) == 1
+    assert "too long" in problems[0]
+
+
+def test_check_subject_reports_an_empty_subject() -> None:
+    issue = "Subject:\n\nHi there,\n"
+
+    problems = check_subject(issue)
+
+    assert len(problems) == 1
+    assert "empty" in problems[0]
+
+
+def test_check_subject_reports_a_subject_of_only_spaces_as_empty() -> None:
+    issue = "Subject:    \n\nHi there,\n"
+
+    problems = check_subject(issue)
+
+    assert len(problems) == 1
+    assert "empty" in problems[0]
+
+
+def test_check_subject_reports_a_missing_subject_line() -> None:
+    issue = "Hi there,\n\nSparkletts home delivery starts Monday.\n"
+
+    problems = check_subject(issue)
+
+    assert len(problems) == 1
+    assert "missing" in problems[0]
