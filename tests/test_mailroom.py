@@ -1,0 +1,261 @@
+"""Tests for reading, checking, grouping and dating subscribers."""
+
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from mailroom_live.mailroom import (
+    DEFAULT_FILE,
+    FILE_SETTING,
+    count_emails,
+    find_problems,
+    group_subscribers,
+    main,
+    next_send_date,
+    read_file,
+    recent_subscribers,
+    subscribers_file,
+)
+
+DATA_FILE = Path(__file__).parent / "data" / "subscribers.csv"
+
+HEADER = "first_name,last_name,email,group,joined_on,consent\n"
+GOOD_ROW = "Sam,Lee,sam.lee@example.com,tea-curious,2026-09-14,waitlist form\n"
+THREE_ROWS = (
+    "A,B,a@example.com,tea-curious,2026-09-14,form\n"
+    "C,D,c@example.com,gift-buyers,2026-09-15,form\n"
+    "E,F,e@example.com,tea-curious,2026-09-16,form\n"
+)
+
+
+def problems_for_row(row: str) -> list[str]:
+    """Return the problems in a file whose only subscriber is the given row."""
+    return find_problems(HEADER + row + "\n")
+
+
+def counts_as_recent(joined_on: str) -> bool:
+    """Say whether this join date counts in the 30 days up to 2026-11-20."""
+    text = HEADER + f"A,B,a@example.com,g,{joined_on},form\n"
+    return len(recent_subscribers(text, date(2026, 11, 20), 30)) == 1
+
+
+def use_subscribers_file(
+    monkeypatch: pytest.MonkeyPatch, folder: Path, text: str
+) -> None:
+    """Write a temporary subscriber file and point the setting at it."""
+    path = folder / "subscribers.csv"
+    path.write_text(text, encoding="utf-8")
+    monkeypatch.setenv(FILE_SETTING, str(path))
+
+
+# Reading the file. DATA_FILE is passed in, so the setting is never used here.
+
+
+def test_read_file_returns_text() -> None:
+    assert type(read_file(DATA_FILE)) is str
+
+
+def test_count_emails_finds_24_in_sample_data() -> None:
+    assert count_emails(read_file(DATA_FILE)) == 24
+
+
+def test_subscribers_file_uses_the_setting(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(FILE_SETTING, "elsewhere.csv")
+
+    assert subscribers_file() == Path("elsewhere.csv")
+
+
+def test_subscribers_file_uses_default_without_setting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv(FILE_SETTING, raising=False)
+
+    assert subscribers_file() == DEFAULT_FILE
+
+
+# Finding mistakes
+
+
+def test_find_problems_accepts_good_file() -> None:
+    assert find_problems(HEADER + GOOD_ROW) == []
+
+
+def test_find_problems_names_missing_column() -> None:
+    text = "first_name,last_name,group,joined_on,consent\n"
+
+    assert find_problems(text) == ["Missing columns: email"]
+
+
+def test_find_problems_reports_empty_email() -> None:
+    problems = problems_for_row("A,B,,g,2026-09-14,form")
+
+    assert problems == ["Line 2: email is empty or not valid"]
+
+
+def test_find_problems_reports_email_without_at_sign() -> None:
+    problems = problems_for_row("A,B,a.example.com,g,2026-09-14,form")
+
+    assert problems == ["Line 2: email is empty or not valid"]
+
+
+def test_find_problems_reports_repeated_email_ignoring_capitals() -> None:
+    text = HEADER + GOOD_ROW + GOOD_ROW.replace("sam.lee", "Sam.Lee")
+
+    assert find_problems(text) == ["Line 3: email repeats line 2"]
+
+
+def test_find_problems_reports_empty_group() -> None:
+    problems = problems_for_row("A,B,a@example.com,,2026-09-14,form")
+
+    assert problems == ["Line 2: group is empty"]
+
+
+def test_find_problems_reports_date_in_wrong_format() -> None:
+    problems = problems_for_row("A,B,a@example.com,g,14/09/2026,form")
+
+    assert problems == ["Line 2: joined_on is not a YYYY-MM-DD date"]
+
+
+def test_find_problems_reports_date_not_in_calendar() -> None:
+    problems = problems_for_row("A,B,a@example.com,g,2026-02-30,form")
+
+    assert problems == ["Line 2: joined_on is not a YYYY-MM-DD date"]
+
+
+def test_find_problems_reports_empty_consent() -> None:
+    problems = problems_for_row("A,B,a@example.com,g,2026-09-14,")
+
+    assert problems == ["Line 2: consent is empty"]
+
+
+def test_find_problems_reports_wrong_number_of_values() -> None:
+    problems = problems_for_row("A,B,a@example.com,g,2026-09-14")
+
+    assert problems == ["Line 2: expected 6 values, found 5"]
+
+
+# Grouping
+
+
+def test_group_subscribers_orders_groups_by_name() -> None:
+    groups = group_subscribers(HEADER + THREE_ROWS)
+
+    assert list(groups) == ["gift-buyers", "tea-curious"]
+
+
+def test_group_subscribers_puts_people_in_their_group() -> None:
+    groups = group_subscribers(HEADER + THREE_ROWS)
+
+    assert [row["email"] for row in groups["tea-curious"]] == [
+        "a@example.com",
+        "e@example.com",
+    ]
+
+
+def test_group_subscribers_finds_8_in_each_sample_group() -> None:
+    groups = group_subscribers(read_file(DATA_FILE))
+
+    assert {name: len(members) for name, members in groups.items()} == {
+        "daily-drinkers": 8,
+        "gift-buyers": 8,
+        "tea-curious": 8,
+    }
+
+
+# The report
+
+
+def test_main_prints_counts_for_good_file(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    use_subscribers_file(monkeypatch, tmp_path, HEADER + GOOD_ROW)
+
+    main()
+
+    assert capsys.readouterr().out == (
+        "Checked 1 subscribers. No problems found.\n- tea-curious: 1\n"
+    )
+
+
+def test_main_exits_with_code_1_for_bad_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    use_subscribers_file(monkeypatch, tmp_path, HEADER + GOOD_ROW + GOOD_ROW)
+
+    with pytest.raises(SystemExit) as stopped:
+        main()
+
+    assert stopped.value.code == 1
+
+
+def test_main_hides_subscriber_details_for_bad_file(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    use_subscribers_file(monkeypatch, tmp_path, HEADER + GOOD_ROW + GOOD_ROW)
+
+    with pytest.raises(SystemExit):
+        main()
+
+    assert "sam.lee" not in capsys.readouterr().out
+
+
+def test_main_explains_a_file_it_cannot_read(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv(FILE_SETTING, str(tmp_path / "none.csv"))
+
+    with pytest.raises(SystemExit, match="Cannot read"):
+        main()
+
+
+# Recent subscribers
+
+
+def test_recent_subscribers_finds_7_in_sample_data() -> None:
+    recent = recent_subscribers(read_file(DATA_FILE), date(2026, 11, 20), 30)
+
+    assert len(recent) == 7
+
+
+def test_recent_subscribers_includes_first_day_of_the_period() -> None:
+    assert counts_as_recent("2026-10-21")
+
+
+def test_recent_subscribers_includes_the_run_date() -> None:
+    assert counts_as_recent("2026-11-20")
+
+
+def test_recent_subscribers_excludes_day_before_the_period() -> None:
+    assert not counts_as_recent("2026-10-20")
+
+
+def test_recent_subscribers_excludes_day_after_the_run_date() -> None:
+    assert not counts_as_recent("2026-11-21")
+
+
+def test_recent_subscribers_keeps_the_file_order() -> None:
+    # The later date comes first, so sorting by date would also fail this test.
+    text = HEADER + (
+        "A,B,a@example.com,g,2026-11-20,form\n"
+        "C,D,c@example.com,g,2026-10-21,form\n"
+    )
+
+    recent = recent_subscribers(text, date(2026, 11, 20), 30)
+
+    assert [row["joined_on"] for row in recent] == ["2026-11-20", "2026-10-21"]
+
+
+# The next send
+
+
+def test_next_send_date_is_first_monday_of_next_month() -> None:
+    assert next_send_date(date(2026, 11, 20)) == date(2026, 12, 7)
+
+
+def test_next_send_date_moves_on_when_run_date_is_a_first_monday() -> None:
+    assert next_send_date(date(2026, 12, 7)) == date(2027, 1, 4)

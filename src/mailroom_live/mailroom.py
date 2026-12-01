@@ -5,7 +5,7 @@ import io
 import os
 import re
 import sys
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 FILE_SETTING = "MAILROOM_SUBSCRIBERS_FILE"
@@ -44,7 +44,7 @@ def count_emails(text: str) -> int:
     return len(extract_emails(text))
 
 
-def _is_date(value: str) -> bool:
+def is_date(value: str) -> bool:
     """Return True if the value is a real date written as YYYY-MM-DD."""
     if not DATE_PATTERN.fullmatch(value):
         return False
@@ -90,7 +90,7 @@ def find_problems(text: str) -> list[str]:
 
         if not row["group"].strip():
             problems.append(f"Line {line}: group is empty")
-        if not _is_date(row["joined_on"]):
+        if not is_date(row["joined_on"]):
             problems.append(f"Line {line}: joined_on is not a YYYY-MM-DD date")
         if not row["consent"].strip():
             problems.append(f"Line {line}: consent is empty")
@@ -109,8 +109,32 @@ def group_subscribers(text: str) -> dict[str, list[dict[str, str]]]:
     return dict(sorted(groups.items()))
 
 
-def main() -> None:
-    """Read the subscriber file, check it and print the size of each group."""
+def recent_subscribers(text: str, run_date: date, days: int) -> list[dict[str, str]]:
+    """Return who joined in the given number of days up to the run date.
+
+    The run date counts, and so does the date that many days before it.
+    Use this on text in which find_problems found no mistakes.
+    """
+    return [
+        row
+        for row in csv.DictReader(io.StringIO(text))
+        if 0 <= (run_date - date.fromisoformat(row["joined_on"])).days <= days
+    ]
+
+
+def next_send_date(run_date: date) -> date:
+    """Return the first Monday of the month after the run date's month."""
+    # 32 days after the 1st of a month always falls in the next month.
+    next_month = (run_date.replace(day=1) + timedelta(days=32)).replace(day=1)
+    # weekday() numbers Monday as 0.
+    return next_month + timedelta(days=-next_month.weekday() % 7)
+
+
+def read_checked_file() -> str:
+    """Return the subscriber file text after checking it.
+
+    If the file cannot be read or has mistakes, report that and stop.
+    """
     path = subscribers_file()
     try:
         text = read_file(path)
@@ -123,7 +147,12 @@ def main() -> None:
         for problem in problems:
             print(f"- {problem}")
         sys.exit(1)
+    return text
 
+
+def main() -> None:
+    """Read the subscriber file, check it and print the size of each group."""
+    text = read_checked_file()
     print(f"Checked {count_emails(text)} subscribers. No problems found.")
     for group, members in group_subscribers(text).items():
         print(f"- {group}: {len(members)}")
