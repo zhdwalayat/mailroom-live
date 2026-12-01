@@ -1,7 +1,7 @@
 [project]
 name = "mailroom-live-sparklett"
 version = "0.1.0"
-description = "Add your description here"
+description = "Check a subscriber list, count subscribers and work out send dates."
 readme = "README.md"
 authors = [
     { name = "Zahida" }
