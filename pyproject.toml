@@ -10,7 +10,8 @@ requires-python = ">=3.15"
 dependencies = []
 
 [project.scripts]
-mailroom-live = "mailroom_live:main"
+mailroom = "mailroom:main"
+mailroom-live = "mailroom:main"
 
 [dependency-groups]
 dev = [
@@ -26,8 +27,8 @@ build-backend = "uv_build"
 link-mode = "copy"
 
 [tool.uv.build-backend]
-# The code folder keeps its shorter name, src/mailroom_live.
-module-name = "mailroom_live"
+# The code folder has a shorter name than the project, src/mailroom.
+module-name = "mailroom"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
