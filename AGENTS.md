@@ -21,9 +21,10 @@ Instructions for AI coding agents working in this repository.
   - `resend_sender.py` - the same single send, written with the `resend` package, for comparison
   - `commands.py` - the command line
 - `tests/` - pytest tests: `test_mailroom.py` for the logic, `test_cli.py` for the command line
-- `tests/data/` - made-up sample data for the tests
+- `tests/data/` - made-up sample data for the tests, including their own copy of the first issue
 - `data/` - local subscriber data, ignored by Git
 - `docs/email-rules.md` - the rules an email issue must follow
+- `REVIEW.md` - what a reviewer checks in a pull request
 - `.github/pull_request_template.md` - what every pull request fills in
 - `.github/workflows/checks.yml` - the checks GitHub runs on every pull request
 - `issues/` - email issues, such as `issue-01.md`
