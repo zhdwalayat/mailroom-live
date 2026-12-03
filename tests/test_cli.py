@@ -6,8 +6,8 @@ from typing import Self
 
 import pytest
 
-from mailroom_live import cli
-from mailroom_live.mailroom import FILE_SETTING
+from mailroom import commands as cli
+from mailroom.subscribers import FILE_SETTING
 
 DATA_FILE = Path(__file__).parent / "data" / "subscribers.csv"
 FIRST_ISSUE = Path(__file__).parent.parent / "issues" / "issue-01.md"

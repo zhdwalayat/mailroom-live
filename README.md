@@ -35,7 +35,7 @@ PowerShell:
 
 ```powershell
 $env:MAILROOM_SUBSCRIBERS_FILE = "tests/data/subscribers.csv"
-uv run mailroom-live
+uv run mailroom
 ```
 
 Then remove the setting. Otherwise, later runs in the same window keep checking
@@ -48,7 +48,7 @@ Remove-Item Env:MAILROOM_SUBSCRIBERS_FILE
 macOS or Linux:
 
 ```bash
-MAILROOM_SUBSCRIBERS_FILE=tests/data/subscribers.csv uv run mailroom-live
+MAILROOM_SUBSCRIBERS_FILE=tests/data/subscribers.csv uv run mailroom
 ```
 
 Output:
@@ -72,7 +72,7 @@ the variable to its location:
 
 ```powershell
 $env:MAILROOM_SUBSCRIBERS_FILE = "D:\private\subscribers.csv"
-uv run mailroom-live
+uv run mailroom
 ```
 
 The PowerShell setting lasts until you close that window. To stop using it
@@ -86,7 +86,7 @@ The **run date** is the date the program treats as today. Both commands accept
 ### Count recent subscribers
 
 ```powershell
-uv run mailroom-live subscribers --since-days 30 --run-date 2026-11-20
+uv run mailroom subscribers --since-days 30 --run-date 2026-11-20
 ```
 
 Output with the sample data:
@@ -104,7 +104,7 @@ Output with the sample data:
 ### Show the next send date
 
 ```powershell
-uv run mailroom-live next-send --run-date 2026-11-20
+uv run mailroom next-send --run-date 2026-11-20
 ```
 
 ```text
@@ -118,7 +118,7 @@ does not read the subscriber file or send email.
 ## Check an email issue
 
 ```powershell
-uv run mailroom.py check issues/issue-01.md
+uv run mailroom check issues/issue-01.md
 ```
 
 If the issue follows [the email rules](docs/email-rules.md), the command prints
@@ -193,7 +193,7 @@ Cannot read missing.csv: [Errno 2] No such file or directory: 'missing.csv'
 | Task | Command |
 |---|---|
 | Install dependencies | `uv sync` |
-| Run the program | `uv run mailroom-live` |
+| Run the program | `uv run mailroom` |
 | Run the tests | `uv run pytest` |
 | Type check (strict) | `uv run pyright` |
 
@@ -206,10 +206,12 @@ Rules for AI coding agents are in [AGENTS.md](AGENTS.md).
 
 ```text
 mailroom-live-sparklett/
-├── src/mailroom_live/
-│   ├── __init__.py          entry point for the mailroom-live command
-│   ├── cli.py               reads the command line and today's date
-│   └── mailroom.py          checks subscribers and issues; works out dates
+├── src/mailroom/
+│   ├── __init__.py          entry point for the mailroom command
+│   ├── subscribers.py       the subscriber list and dates
+│   ├── issue.py             finds the parts of an email issue
+│   ├── checks.py            the email rules
+│   └── commands.py          the command line; the only module that prints
 ├── tests/
 │   ├── test_cli.py          tests for the command line
 │   ├── test_mailroom.py     tests for the logic
@@ -220,7 +222,6 @@ mailroom-live-sparklett/
 │   └── email-rules.md       what an email issue must contain
 ├── issues/
 │   └── issue-01.md          the first email issue
-├── mailroom.py              lets "uv run mailroom.py" start the program
 ├── pyproject.toml           project, pytest and Pyright settings
 ├── uv.lock                  locked dependency versions
 ├── AGENTS.md                rules for AI coding agents

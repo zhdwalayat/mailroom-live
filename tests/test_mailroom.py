@@ -5,15 +5,14 @@ from pathlib import Path
 
 import pytest
 
-from mailroom_live.mailroom import (
+from mailroom.checks import check_issue, check_subject
+from mailroom.commands import report as main
+from mailroom.subscribers import (
     DEFAULT_FILE,
     FILE_SETTING,
-    check_issue,
-    check_subject,
     count_emails,
     find_problems,
     group_subscribers,
-    main,
     next_send_date,
     read_file,
     recent_subscribers,

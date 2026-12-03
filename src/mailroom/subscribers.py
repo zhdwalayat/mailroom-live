@@ -1,10 +1,9 @@
-"""Read the subscriber list, check it for mistakes and report the result."""
+"""Subscribers and dates: read the subscriber list, check it and count from it."""
 
 import csv
 import io
 import os
 import re
-import sys
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -14,11 +13,6 @@ COLUMNS = ("first_name", "last_name", "email", "group", "joined_on", "consent")
 
 EMAIL_PATTERN = re.compile(r"[^@\s,]+@[^@\s,]+\.[^@\s,]+")
 DATE_PATTERN = re.compile(r"\d{4}-\d{2}-\d{2}")
-
-# The email rules are described in docs/email-rules.md.
-SUBJECT_LIMIT = 50  # the longest subject allowed, in characters
-PREVIEW_LIMIT = 90  # the longest preview allowed, in characters
-LINK_PATTERN = re.compile(r"https?://", re.IGNORECASE)
 
 
 def subscribers_file() -> Path:
@@ -133,89 +127,3 @@ def next_send_date(run_date: date) -> date:
     next_month = (run_date.replace(day=1) + timedelta(days=32)).replace(day=1)
     # weekday() numbers Monday as 0.
     return next_month + timedelta(days=-next_month.weekday() % 7)
-
-
-def _check_header(issue_text: str, name: str, limit: int) -> list[str]:
-    """Return the problems with the "Subject:" or "Preview:" line.
-
-    The value is the text after the name on the first line that starts with it.
-    Spaces around the value are not counted.
-    """
-    prefix = f"{name}:"
-    for line in issue_text.splitlines():
-        if line.startswith(prefix):
-            value = line.removeprefix(prefix).strip()
-            break
-    else:
-        return [f"{name} line is missing"]
-
-    if not value:
-        return [f"{name} is empty"]
-    if len(value) > limit:
-        return [f"{name} is too long: {len(value)} characters, limit {limit}"]
-    return []
-
-
-def check_subject(issue_text: str) -> list[str]:
-    """Return the problems with an issue's subject, empty when it is fine."""
-    return _check_header(issue_text, "Subject", SUBJECT_LIMIT)
-
-
-def _body_lines(issue_text: str) -> list[str]:
-    """Return the issue's lines without its subject and preview lines."""
-    lines = issue_text.splitlines()
-    for prefix in ("Subject:", "Preview:"):
-        for index, line in enumerate(lines):
-            if line.startswith(prefix):
-                del lines[index]
-                break
-    return lines
-
-
-def check_issue(issue_text: str) -> list[str]:
-    """Return every problem in an issue, empty when it is fine."""
-    problems = check_subject(issue_text)
-    problems += _check_header(issue_text, "Preview", PREVIEW_LIMIT)
-
-    lines = _body_lines(issue_text)
-    body = "\n".join(lines)
-    if "{{first_name}}" not in body:
-        problems.append("Body does not contain {{first_name}}")
-    links = len(LINK_PATTERN.findall(body))
-    if links != 1:
-        problems.append(f"Body needs exactly one link, found {links}")
-    if not any(line.startswith("Hi ") for line in lines):
-        problems.append('Greeting is missing: no body line starts with "Hi "')
-    if "{{company_address}}" not in body or "{{unsubscribe_url}}" not in body:
-        problems.append(
-            "Footer needs both {{company_address}} and {{unsubscribe_url}}"
-        )
-    return problems
-
-
-def read_checked_file() -> str:
-    """Return the subscriber file text after checking it.
-
-    If the file cannot be read or has mistakes, report that and stop.
-    """
-    path = subscribers_file()
-    try:
-        text = read_file(path)
-    except (OSError, UnicodeDecodeError) as error:
-        sys.exit(f"Cannot read {path}: {error}")
-
-    problems = find_problems(text)
-    if problems:
-        print(f"Found {len(problems)} problem(s) in {path}:")
-        for problem in problems:
-            print(f"- {problem}")
-        sys.exit(1)
-    return text
-
-
-def main() -> None:
-    """Read the subscriber file, check it and print the size of each group."""
-    text = read_checked_file()
-    print(f"Checked {count_emails(text)} subscribers. No problems found.")
-    for group, members in group_subscribers(text).items():
-        print(f"- {group}: {len(members)}")
