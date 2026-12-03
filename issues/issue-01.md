@@ -1,4 +1,4 @@
-Subject: Sparkletts home delivery starts Monday
+Subject: Sparkletts home delivery starts Monday in your area soon
 Preview: The 19 L Big Bottle, at your door on the day you choose. Founding customers get {{offer}}.
 
 Hi {{first_name}},
