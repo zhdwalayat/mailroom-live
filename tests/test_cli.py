@@ -15,7 +15,7 @@ from mailroom import commands as cli
 from mailroom.subscribers import FILE_SETTING
 
 DATA_FILE = Path(__file__).parent / "data" / "subscribers.csv"
-FIRST_ISSUE = Path(__file__).parent.parent / "issues" / "issue-01.md"
+FIRST_ISSUE = Path(__file__).parent / "data" / "issue-01.md"
 
 # No greeting and no footer.
 ISSUE_WITH_TWO_PROBLEMS = (

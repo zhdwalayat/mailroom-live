@@ -421,7 +421,7 @@ def test_check_subject_reports_a_missing_subject_line() -> None:
 # The whole issue, against docs/email-rules.md. The cases and their answers were
 # chosen by the project owner.
 
-FIRST_ISSUE = Path(__file__).parent.parent / "issues" / "issue-01.md"
+FIRST_ISSUE = Path(__file__).parent / "data" / "issue-01.md"
 
 GOOD_ISSUE = (
     "Subject: Sparkletts home delivery starts Monday\n"
@@ -484,7 +484,7 @@ def test_check_issue_reports_missing_footer_and_greeting_separately() -> None:
 
 
 def first_issue() -> Issue:
-    """Return issues/issue-01.md as an Issue."""
+    """Return the tests' own copy of the first issue as an Issue."""
     return Issue.from_text(read_file(FIRST_ISSUE))
 
 
