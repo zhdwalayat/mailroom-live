@@ -1,6 +1,7 @@
 """The issue: an email issue and its parts."""
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Self
 
@@ -40,15 +41,21 @@ class Issue:
 
         Other placeholders are left as they are.
         """
+        return self.fill({FIRST_NAME_PLACEHOLDER: first_name})
 
-        def fill(text: str) -> str:
-            return text.replace(FIRST_NAME_PLACEHOLDER, first_name)
+    def fill(self, values: Mapping[str, str]) -> Self:
+        """Return a copy with each placeholder replaced by its value."""
+
+        def fill_text(text: str) -> str:
+            for placeholder, value in values.items():
+                text = text.replace(placeholder, value)
+            return text
 
         return replace(
             self,
-            subject=None if self.subject is None else fill(self.subject),
-            preview=None if self.preview is None else fill(self.preview),
-            body=fill(self.body),
+            subject=None if self.subject is None else fill_text(self.subject),
+            preview=None if self.preview is None else fill_text(self.preview),
+            body=fill_text(self.body),
         )
 
 

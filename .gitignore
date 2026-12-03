@@ -11,3 +11,6 @@ wheels/
 
 # Private subscriber data
 /data/
+
+# Send plans hold subscriber addresses
+/outbox/

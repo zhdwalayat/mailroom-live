@@ -1,9 +1,10 @@
 """Tests for the command line."""
 
+import json
 from contextlib import suppress
 from datetime import date
 from pathlib import Path
-from typing import Self
+from typing import Self, TypedDict, cast
 
 import pytest
 
@@ -327,3 +328,61 @@ def test_next_send_explains_in_one_sentence_that_there_is_no_later_date(
     assert len(error) == 1
     assert "no later send date" in error[0]
     assert error[0].endswith(".")
+
+
+# The send dry run. The cases and their answers were chosen by the project owner.
+
+
+class Entry(TypedDict):
+    to: str
+    subject: str
+    text: str
+
+
+class PlanFile(TypedDict):
+    run_date: str
+    entries: list[Entry]
+
+
+def dry_run(issue: Path) -> None:
+    """Plan a send of the issue for 2026-12-07 without sending it."""
+    cli.main(["send", str(issue), "--dry-run", "--run-date", "2026-12-07"])
+
+
+@pytest.fixture
+def first_issue_plan(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> PlanFile:
+    """Return the plan written for the first issue, in a temporary folder."""
+    monkeypatch.chdir(tmp_path)
+    dry_run(FIRST_ISSUE)
+    written = (tmp_path / "outbox" / "plan.json").read_text(encoding="utf-8")
+    return cast(PlanFile, json.loads(written))
+
+
+def test_send_dry_run_plans_24_entries(first_issue_plan: PlanFile) -> None:
+    assert len(first_issue_plan["entries"]) == 24
+
+
+def test_send_dry_run_addresses_the_first_entry_to_ayesha(
+    first_issue_plan: PlanFile,
+) -> None:
+    assert first_issue_plan["entries"][0]["to"] == "ayesha.khan@example.com"
+
+
+def test_send_dry_run_greets_the_first_entry_by_name(
+    first_issue_plan: PlanFile,
+) -> None:
+    assert "Hi Ayesha" in first_issue_plan["entries"][0]["text"]
+
+
+def test_send_writes_no_plan_when_the_issue_fails_the_check(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    issue = tmp_path / "issue.md"
+    issue.write_text(ISSUE_WITH_TWO_PROBLEMS, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+    with pytest.raises(SystemExit) as stopped:
+        dry_run(issue)
+
+    assert stopped.value.code == 1
+    assert not (tmp_path / "outbox" / "plan.json").exists()
