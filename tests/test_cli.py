@@ -1,5 +1,7 @@
 """Tests for the command line."""
 
+import asyncio
+import csv
 import json
 from contextlib import suppress
 from datetime import date
@@ -524,3 +526,175 @@ def test_send_one_explains_a_server_that_is_not_running_in_one_sentence(
 
     assert stopped.value.code == 2
     assert len(capsys.readouterr().err.splitlines()) == 1
+
+
+# Each answer from the server is handled on purpose.
+
+
+def run_send_one(handler: httpx.MockTransport) -> None:
+    cli.main(["send-one", str(FIRST_ISSUE), "--to", "delivered@resend.dev"], handler)
+
+
+class RejectingServer(PracticeServer):
+    """Refuse every email with a 422, as for a missing subject."""
+
+    def answer(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        return httpx.Response(422, json={"message": "Missing required field: subject"})
+
+
+class ForgetfulServer(PracticeServer):
+    """Accept an email, then answer 404 when asked about it."""
+
+    def answer(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        if request.method == "POST":
+            return httpx.Response(200, json={"id": "email-1"})
+        return httpx.Response(404, json={"message": "Email not found"})
+
+
+def not_running(request: httpx.Request) -> httpx.Response:
+    raise httpx.ConnectError("connection refused", request=request)
+
+
+@pytest.mark.usefixtures("server")
+def test_send_one_shows_the_servers_message_for_a_422(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit):
+        run_send_one(httpx.MockTransport(RejectingServer().answer))
+
+    assert "Missing required field: subject" in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("server")
+def test_send_one_never_retries_a_422() -> None:
+    rejecting = RejectingServer()
+
+    with pytest.raises(SystemExit):
+        run_send_one(httpx.MockTransport(rejecting.answer))
+
+    assert len(rejecting.requests) == 1
+
+
+@pytest.mark.usefixtures("server")
+def test_send_one_says_the_id_is_unknown_for_a_404(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit):
+        run_send_one(httpx.MockTransport(ForgetfulServer().answer))
+
+    assert "does not know the email id email-1" in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("server")
+def test_send_one_says_the_practice_server_is_not_running(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit):
+        run_send_one(httpx.MockTransport(not_running))
+
+    assert "practice server is not running" in capsys.readouterr().err
+
+
+@pytest.mark.usefixtures("server")
+def test_send_one_says_how_to_start_the_practice_server(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit):
+        run_send_one(httpx.MockTransport(not_running))
+
+    assert "npx emulate start --service resend" in capsys.readouterr().err
+
+
+# Sending the whole plan with a limit on how many run at once.
+
+
+def sample_emails() -> list[str]:
+    """The sample subscribers' addresses, in the file's order."""
+    with DATA_FILE.open(encoding="utf-8", newline="") as file:
+        return [row["email"] for row in csv.DictReader(file)]
+
+
+class SlowServer:
+    """Answer slowly, and out of order, while counting the requests in progress."""
+
+    def __init__(self) -> None:
+        self.running = 0
+        self.most = 0
+        self.finished: list[str] = []
+
+    async def answer(self, request: httpx.Request) -> httpx.Response:
+        to = str(json.loads(request.content)["to"])
+        self.running += 1
+        self.most = max(self.most, self.running)
+        # Within each five, a later subscriber is answered sooner.
+        await asyncio.sleep(0.005 * (5 - sample_emails().index(to) % 5))
+        self.running -= 1
+        self.finished.append(to)
+        return httpx.Response(200, json={"id": f"id-for-{to}"})
+
+
+@pytest.fixture
+def slow_server(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SlowServer:
+    """Send the first issue to a slow fake server, at most five at a time."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("RESEND_API_URL", raising=False)
+    monkeypatch.delenv("RESEND_API_KEY", raising=False)
+    server = SlowServer()
+    arguments = ["send", str(FIRST_ISSUE), "--run-date", "2026-12-07"]
+    cli.main(
+        [*arguments, "--at-once", "5"],
+        async_transport=httpx.MockTransport(server.answer),
+    )
+    return server
+
+
+def test_send_at_once_keeps_the_results_in_plan_order(
+    # capsys comes first, so it is recording while slow_server sends.
+    capsys: pytest.CaptureFixture[str],
+    slow_server: SlowServer,
+) -> None:
+    output = capsys.readouterr().out.splitlines()
+    printed = [line.split("id-for-")[1] for line in output if "id-for-" in line]
+
+    assert slow_server.finished != sample_emails()  # the answers came out of order
+    assert printed == sample_emails()
+
+
+def test_send_at_once_never_runs_more_than_five(slow_server: SlowServer) -> None:
+    assert len(slow_server.finished) == 24
+    assert slow_server.most <= 5
+
+
+# The report on what a send did. The case was chosen by the project owner.
+
+
+@pytest.fixture
+def report_after_a_full_send(
+    server: PracticeServer,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> str:
+    """Send to all 24 sample subscribers, then return what "report" prints."""
+    monkeypatch.chdir(tmp_path)
+    arguments = ["send", str(FIRST_ISSUE), "--run-date", "2026-12-07"]
+    cli.main(arguments, httpx.MockTransport(server.answer))
+    capsys.readouterr()  # keep only what the report prints
+    cli.main(["report"])
+    return capsys.readouterr().out
+
+
+def test_report_counts_8_emails_in_each_group(report_after_a_full_send: str) -> None:
+    lines = report_after_a_full_send.splitlines()
+
+    assert "- daily-drinkers: 8" in lines
+    assert "- gift-buyers: 8" in lines
+    assert "- tea-curious: 8" in lines
+
+
+def test_report_shows_no_failures_after_a_good_send(
+    report_after_a_full_send: str,
+) -> None:
+    assert "No failures." in report_after_a_full_send.splitlines()

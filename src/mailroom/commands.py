@@ -5,26 +5,42 @@ The other modules receive the run date from here.
 """
 
 import argparse
+import asyncio
 import csv
+import math
 import sys
+import time
 from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
 from typing import NoReturn
 
 import httpx
+from pydantic import ValidationError
 
 from mailroom.checks import check_issue
 from mailroom.issue import Issue
-from mailroom.plan import UnfilledPlaceholderError, build_plan, fill_for
+from mailroom.plan import (
+    Entry,
+    Plan,
+    UnfilledPlaceholderError,
+    build_plan,
+    fill_for,
+)
+from mailroom.report import build_report, from_json, record_of, to_json
 from mailroom.sender import (
+    Answer,
     RefusedError,
+    SendStoppedError,
     Server,
     ServerError,
     get_email,
+    open_async_client,
     open_client,
     post_email,
     refuse_unsafe,
+    send_at_once,
+    send_in_turn,
 )
 from mailroom.subscribers import (
     Subscriber,
@@ -67,6 +83,7 @@ def _stop_for_columns(path: Path, missing: str) -> NoReturn:
 
 
 PLAN_FILE = Path("outbox") / "plan.json"
+SENT_FILE = Path("outbox") / "sent.json"
 # A single practice email is not addressed to anyone on the list.
 PRACTICE_FIRST_NAME = "there"
 
@@ -116,6 +133,24 @@ def _day_count(value: str) -> int:
     return int(value)
 
 
+def _seconds(value: str) -> float:
+    """Turn the --latency text into a number of seconds."""
+    try:
+        seconds = float(value)
+    except ValueError:
+        seconds = -1.0
+    if not math.isfinite(seconds) or seconds < 0:
+        raise argparse.ArgumentTypeError("use a number of seconds, 0 or more")
+    return seconds
+
+
+def _limit(value: str) -> int:
+    """Turn the --at-once text into a number of emails."""
+    if not value.isdecimal() or int(value) < 1:
+        raise argparse.ArgumentTypeError("use a whole number, 1 or more")
+    return int(value)
+
+
 def _parser() -> argparse.ArgumentParser:
     """Describe the commands and their options."""
     shared = argparse.ArgumentParser(add_help=False)
@@ -135,6 +170,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     subscribers.add_argument("--since-days", type=_day_count, required=True)
     commands.add_parser("next-send", parents=[shared], help="show the next send date")
+    commands.add_parser("report", help="report on the last send")
     check = commands.add_parser("check", help="check an issue against the email rules")
     check.add_argument("issue_file", type=Path)
     importing = commands.add_parser(
@@ -142,11 +178,17 @@ def _parser() -> argparse.ArgumentParser:
     )
     importing.add_argument("signup_file", type=Path)
     send = commands.add_parser(
-        "send", parents=[shared], help="plan a send of an issue (dry run only)"
+        "send", parents=[shared], help="send an issue to the practice server"
     )
     send.add_argument("issue_file", type=Path)
     send.add_argument(
         "--dry-run", action="store_true", help="write the plan without sending"
+    )
+    send.add_argument(
+        "--latency", type=_seconds, default=0.0, help="wait before each request"
+    )
+    send.add_argument(
+        "--at-once", type=_limit, help="send together, at most this many at a time"
     )
     one = commands.add_parser(
         "send-one", help="send one practice email to a server on this computer"
@@ -210,6 +252,34 @@ def _read_checked_issue(path: Path) -> Issue:
     return issue
 
 
+def _require_accepted_email(sent: Answer) -> str:
+    """Return the new email's id, or say why there is none and exit with 1."""
+    print(f"Status code: {sent.status_code}")
+    email_id = sent.fields.get("id")
+    if sent.status_code == 422:
+        print(f"The server rejected the email: {sent.message}.")
+    elif not sent.accepted:
+        print(f"The server did not accept the email: {sent.message}.")
+    elif not isinstance(email_id, str):
+        print("The server did not give an id for the email.")
+    else:
+        return email_id
+    sys.exit(1)
+
+
+def _require_found_email(found: Answer, email_id: str) -> None:
+    """Print the email's status, or say why it cannot be read and exit with 1."""
+    if found.status_code == 404:
+        print(f"The server does not know the email id {email_id}.")
+    elif not found.accepted:
+        print(f"Could not read the email back ({found.status_code}): {found.message}.")
+    else:
+        status = found.fields.get("last_event") or found.fields.get("status")
+        print(f"Email status: {status or 'not given by the server'}")
+        return
+    sys.exit(1)
+
+
 def _send_one(path: Path, to: str, transport: httpx.BaseTransport | None) -> None:
     """Send one email to the practice server, then ask the server about it."""
     server = Server.from_environment()
@@ -227,48 +297,137 @@ def _send_one(path: Path, to: str, transport: httpx.BaseTransport | None) -> Non
     try:
         with open_client(server, transport) as client:
             sent = post_email(client, to, subject, text)
-            email_id = sent.fields.get("id")
-            print(f"Status code: {sent.status_code}")
-            if not 200 <= sent.status_code < 300 or not isinstance(email_id, str):
-                print("The server did not accept the email.")
-                sys.exit(1)
+            email_id = _require_accepted_email(sent)
             print(f"Id: {email_id}")
-            found = get_email(client, email_id)
+            _require_found_email(get_email(client, email_id), email_id)
     except ServerError as error:
         _stop(str(error))
 
-    if not 200 <= found.status_code < 300:
-        print(f"Could not read the email back: status code {found.status_code}.")
+
+def _checked_plan(path: Path, run_date: date) -> Plan:
+    """Check the issue and the list, then return the plan."""
+    issue = _read_checked_issue(path)
+    subscribers = read_checked_subscribers(run_date)
+    try:
+        return build_plan(issue, subscribers, run_date)
+    except UnfilledPlaceholderError as error:
+        print(f"No plan made: there is no value for {error}.")
         sys.exit(1)
-    status = found.fields.get("last_event") or found.fields.get("status")
-    print(f"Email status: {status or 'not given by the server'}")
+
+
+async def _send_together(
+    server: Server,
+    plan: Plan,
+    latency: float,
+    limit: int,
+    transport: httpx.AsyncBaseTransport | None,
+) -> list[Answer]:
+    """Send the plan with asyncio, at most limit at a time."""
+    async with open_async_client(server, transport) as client:
+        return await send_at_once(client, plan.entries, latency, limit)
+
+
+def _save(path: Path, text: str) -> None:
+    """Write a file in outbox, or stop if it cannot be saved."""
+    try:
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    except OSError as error:
+        _stop(f"Cannot write {path}: {error.strerror or 'it cannot be saved'}.")
+
+
+def _save_record(entries: list[Entry], answers: Sequence[Answer | None]) -> None:
+    """Write what happened to each email of the plan."""
+    _save(SENT_FILE, to_json(record_of(entries, answers)))
+
+
+def _send_report() -> None:
+    """Print how many emails each group got in the last send, and any failures."""
+    text = _read_text(SENT_FILE)
+    try:
+        record = from_json(text)
+    except ValidationError:
+        _stop(f"Cannot use {SENT_FILE}: it is not a record of a send.")
+    report_ = build_report(record, read_checked_subscribers(date.today()))
+
+    print("Accepted by the server, by group:")
+    for group, count in report_.by_group.items():
+        print(f"- {group}: {count}")
+    if not report_.failures:
+        print("No failures.")
+        return
+    print(f"Failures: {len(report_.failures)}")
+    for failure in report_.failures:
+        print(f"- email {failure.number} ({failure.group}): {failure.status}")
+    sys.exit(1)
+
+
+def _send_plan(
+    path: Path,
+    run_date: date,
+    latency: float,
+    limit: int | None,
+    transport: httpx.BaseTransport | None,
+    async_transport: httpx.AsyncBaseTransport | None,
+) -> None:
+    """Send the whole plan to the practice server and say how long it took."""
+    server = Server.from_environment()
+    plan = _checked_plan(path, run_date)
+    try:
+        # Every recipient passes the guards before the first email is sent.
+        for entry in plan.entries:
+            refuse_unsafe(server, entry.to)
+    except RefusedError as error:
+        _stop(str(error))
+
+    # Written before the first email, so a send that is cut short leaves no
+    # older record behind, and an unwritable outbox stops it before anything goes.
+    _save_record(plan.entries, [None] * len(plan.entries))
+    started = time.perf_counter()
+    try:
+        if limit is None:
+            with open_client(server, transport) as client:
+                answers = send_in_turn(client, plan.entries, latency)
+        else:
+            sending = _send_together(server, plan, latency, limit, async_transport)
+            answers = asyncio.run(sending)
+    except SendStoppedError as error:
+        _save_record(plan.entries, error.answers)
+        total = len(plan.entries)
+        reason = str(error).rstrip(".")
+        _stop(f"{reason} (accepted before this: {error.accepted} of {total}).")
+    seconds = time.perf_counter() - started
+    _save_record(plan.entries, answers)
+
+    for number, answer in enumerate(answers, start=1):
+        if answer.email_id:
+            print(f"{number}: accepted, id {answer.email_id}")
+        else:
+            print(f"{number}: not accepted ({answer.status_code}): {answer.message}")
+    accepted = sum(answer.email_id is not None for answer in answers)
+    how = "one at a time" if limit is None else f"at most {limit} at a time"
+    total = len(plan.entries)
+    print(f"Accepted {accepted} of {total} emails in {seconds:.1f} s, {how}.")
+    if accepted < len(plan.entries):
+        sys.exit(1)
 
 
 def _plan_send(path: Path, run_date: date) -> None:
     """Check the issue and the list, then write the plan. Nothing is sent."""
-    issue = _read_checked_issue(path)
-    subscribers = read_checked_subscribers(run_date)
-    try:
-        plan = build_plan(issue, subscribers, run_date)
-    except UnfilledPlaceholderError as error:
-        print(f"No plan written: there is no value for {error}.")
-        sys.exit(1)
-
-    try:
-        PLAN_FILE.parent.mkdir(exist_ok=True)
-        PLAN_FILE.write_text(plan.to_json(), encoding="utf-8")
-    except OSError as error:
-        _stop(f"Cannot write {PLAN_FILE}: {error.strerror or 'it cannot be saved'}.")
+    plan = _checked_plan(path, run_date)
+    _save(PLAN_FILE, plan.to_json())
     count = len(plan.entries)
     print(f"Dry run: wrote {count} entries to {PLAN_FILE.as_posix()}. Nothing sent.")
 
 
 def main(
-    argv: Sequence[str] | None = None, transport: httpx.BaseTransport | None = None
+    argv: Sequence[str] | None = None,
+    transport: httpx.BaseTransport | None = None,
+    async_transport: httpx.AsyncBaseTransport | None = None,
 ) -> None:
     """Run the command given on the command line.
 
-    Tests pass a transport that stands in for the practice server.
+    Tests pass transports that stand in for the practice server.
     """
     arguments = _parser().parse_args(argv)
     if arguments.command is None:
@@ -276,6 +435,9 @@ def main(
         return
     if arguments.command == "check":
         _check_issue_file(arguments.issue_file)
+        return
+    if arguments.command == "report":
+        _send_report()
         return
     if arguments.command == "send-one":
         _send_one(arguments.issue_file, arguments.to, transport)
@@ -286,9 +448,17 @@ def main(
 
     run_date: date = arguments.run_date or date.today()
     if arguments.command == "send":
-        if not arguments.dry_run:
-            _stop("Real sending is not built yet, so add --dry-run.")
-        _plan_send(arguments.issue_file, run_date)
+        if arguments.dry_run:
+            _plan_send(arguments.issue_file, run_date)
+        else:
+            _send_plan(
+                arguments.issue_file,
+                run_date,
+                arguments.latency,
+                arguments.at_once,
+                transport,
+                async_transport,
+            )
         return
     if arguments.command == "next-send":
         _print_next_send(run_date)
