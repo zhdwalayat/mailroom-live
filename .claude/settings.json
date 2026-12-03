@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": ".*send-(email|batch-emails)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run --project \"$CLAUDE_PROJECT_DIR\" mailroom guard || exit 2"
+          }
+        ]
+      }
+    ]
+  }
+}

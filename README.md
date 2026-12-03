@@ -233,8 +233,8 @@ each must be one plain address at `@example.com` or `@resend.dev`.
 | An address is not allowed: the reason goes to standard error | 2 |
 | A sending call, or the input itself, cannot be read | 2 |
 
-Exit code 2 is what makes Claude Code block the call. The hook is not switched on
-in this project. To use it, add this to `.claude/settings.json`:
+Exit code 2 is what makes Claude Code block the call. The hook is switched on
+for this project in [.claude/settings.json](.claude/settings.json):
 
 ```json
 {
@@ -242,15 +242,22 @@ in this project. To use it, add this to `.claude/settings.json`:
     "PreToolUse": [
       {
         "matcher": ".*send-(email|batch-emails)",
-        "hooks": [{ "type": "command", "command": "uv run mailroom guard" }]
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run --project \"$CLAUDE_PROJECT_DIR\" mailroom guard || exit 2"
+          }
+        ]
       }
     ]
   }
 }
 ```
 
-If the command cannot start at all, for example because `uv` is not found, it
-does not exit with 2 and Claude Code lets the call through.
+`|| exit 2` blocks the call also when the command cannot run properly, for
+example when `uv` is not found. The command is written for a Unix-style shell,
+such as Git Bash on Windows. The hook covers only Claude Code sessions in this
+project, and only tools whose names match.
 
 ## Check new sign-ups
 
@@ -402,6 +409,7 @@ mailroom-live-sparklett/
 ├── data/                    your local data (not in Git)
 ├── docs/
 │   └── email-rules.md       what an email issue must contain
+├── .claude/settings.json    switches on the sending guard
 ├── .github/
 │   ├── pull_request_template.md
 │   └── workflows/checks.yml
