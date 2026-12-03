@@ -12,9 +12,20 @@ from datetime import date
 from pathlib import Path
 from typing import NoReturn
 
+import httpx
+
 from mailroom.checks import check_issue
 from mailroom.issue import Issue
-from mailroom.plan import UnfilledPlaceholderError, build_plan
+from mailroom.plan import UnfilledPlaceholderError, build_plan, fill_for
+from mailroom.sender import (
+    RefusedError,
+    Server,
+    ServerError,
+    get_email,
+    open_client,
+    post_email,
+    refuse_unsafe,
+)
 from mailroom.subscribers import (
     Subscriber,
     WrongColumnsError,
@@ -56,6 +67,8 @@ def _stop_for_columns(path: Path, missing: str) -> NoReturn:
 
 
 PLAN_FILE = Path("outbox") / "plan.json"
+# A single practice email is not addressed to anyone on the list.
+PRACTICE_FIRST_NAME = "there"
 
 
 def read_checked_subscribers(today: date) -> list[Subscriber]:
@@ -135,6 +148,11 @@ def _parser() -> argparse.ArgumentParser:
     send.add_argument(
         "--dry-run", action="store_true", help="write the plan without sending"
     )
+    one = commands.add_parser(
+        "send-one", help="send one practice email to a server on this computer"
+    )
+    one.add_argument("issue_file", type=Path)
+    one.add_argument("--to", required=True, help="the recipient's address")
     return parser
 
 
@@ -181,15 +199,54 @@ def _print_next_send(run_date: date) -> None:
     print(f"Next send: {send_date}")
 
 
-def _plan_send(path: Path, run_date: date) -> None:
-    """Check the issue and the list, then write the plan. Nothing is sent."""
+def _read_checked_issue(path: Path) -> Issue:
+    """Return the issue, or print its problems and exit with 1."""
     issue = Issue.from_text(_read_text(path))
     problems = check_issue(issue)
     if problems:
         for problem in problems:
             print(problem)
         sys.exit(1)
+    return issue
 
+
+def _send_one(path: Path, to: str, transport: httpx.BaseTransport | None) -> None:
+    """Send one email to the practice server, then ask the server about it."""
+    server = Server.from_environment()
+    try:
+        refuse_unsafe(server, to)
+    except RefusedError as error:
+        _stop(str(error))
+    issue = _read_checked_issue(path)
+    try:
+        subject, text = fill_for(issue, PRACTICE_FIRST_NAME)
+    except UnfilledPlaceholderError as error:
+        print(f"Nothing sent: there is no value for {error}.")
+        sys.exit(1)
+
+    try:
+        with open_client(server, transport) as client:
+            sent = post_email(client, to, subject, text)
+            email_id = sent.fields.get("id")
+            print(f"Status code: {sent.status_code}")
+            if not 200 <= sent.status_code < 300 or not isinstance(email_id, str):
+                print("The server did not accept the email.")
+                sys.exit(1)
+            print(f"Id: {email_id}")
+            found = get_email(client, email_id)
+    except ServerError as error:
+        _stop(str(error))
+
+    if not 200 <= found.status_code < 300:
+        print(f"Could not read the email back: status code {found.status_code}.")
+        sys.exit(1)
+    status = found.fields.get("last_event") or found.fields.get("status")
+    print(f"Email status: {status or 'not given by the server'}")
+
+
+def _plan_send(path: Path, run_date: date) -> None:
+    """Check the issue and the list, then write the plan. Nothing is sent."""
+    issue = _read_checked_issue(path)
     subscribers = read_checked_subscribers(run_date)
     try:
         plan = build_plan(issue, subscribers, run_date)
@@ -206,14 +263,22 @@ def _plan_send(path: Path, run_date: date) -> None:
     print(f"Dry run: wrote {count} entries to {PLAN_FILE.as_posix()}. Nothing sent.")
 
 
-def main(argv: Sequence[str] | None = None) -> None:
-    """Run the command given on the command line."""
+def main(
+    argv: Sequence[str] | None = None, transport: httpx.BaseTransport | None = None
+) -> None:
+    """Run the command given on the command line.
+
+    Tests pass a transport that stands in for the practice server.
+    """
     arguments = _parser().parse_args(argv)
     if arguments.command is None:
         report()
         return
     if arguments.command == "check":
         _check_issue_file(arguments.issue_file)
+        return
+    if arguments.command == "send-one":
+        _send_one(arguments.issue_file, arguments.to, transport)
         return
     if arguments.command == "import":
         _import_file(arguments.signup_file, arguments.run_date or date.today())

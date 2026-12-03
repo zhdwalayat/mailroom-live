@@ -48,6 +48,20 @@ class Plan:
         return json.dumps(content, indent=2, ensure_ascii=False) + "\n"
 
 
+def fill_for(issue: Issue, first_name: str) -> tuple[str, str]:
+    """Return the subject and text for one person, with every placeholder filled.
+
+    Raise UnfilledPlaceholderError if a placeholder has no value.
+    """
+    filled = issue.personalize(first_name).fill(PLACEHOLDER_VALUES)
+    subject = filled.subject or ""
+    text = filled.body.strip()
+    left = sorted(set(PLACEHOLDER_PATTERN.findall(f"{subject}\n{text}")))
+    if left:
+        raise UnfilledPlaceholderError(", ".join(left))
+    return subject, text
+
+
 def build_plan(issue: Issue, subscribers: list[Subscriber], run_date: date) -> Plan:
     """Return one entry per subscriber, with every placeholder filled.
 
@@ -55,11 +69,6 @@ def build_plan(issue: Issue, subscribers: list[Subscriber], run_date: date) -> P
     """
     entries: list[Entry] = []
     for person in subscribers:
-        filled = issue.personalize(person.first_name).fill(PLACEHOLDER_VALUES)
-        subject = filled.subject or ""
-        text = filled.body.strip()
-        left = sorted(set(PLACEHOLDER_PATTERN.findall(f"{subject}\n{text}")))
-        if left:
-            raise UnfilledPlaceholderError(", ".join(left))
+        subject, text = fill_for(issue, person.first_name)
         entries.append(Entry(to=person.email, subject=subject, text=text))
     return Plan(run_date=run_date, entries=entries)

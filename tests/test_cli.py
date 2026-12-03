@@ -6,6 +6,7 @@ from datetime import date
 from pathlib import Path
 from typing import Self, TypedDict, cast
 
+import httpx
 import pytest
 
 from mailroom import commands as cli
@@ -386,3 +387,140 @@ def test_send_writes_no_plan_when_the_issue_fails_the_check(
 
     assert stopped.value.code == 1
     assert not (tmp_path / "outbox" / "plan.json").exists()
+
+
+# Sending one email. A fake server stands in, so no real server is needed.
+
+
+class PracticeServer:
+    """Remember each request and answer like the practice server."""
+
+    def __init__(self) -> None:
+        self.requests: list[httpx.Request] = []
+
+    def answer(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        if request.method == "POST":
+            return httpx.Response(200, json={"id": "email-1"})
+        return httpx.Response(200, json={"id": "email-1", "last_event": "delivered"})
+
+
+@pytest.fixture
+def server(monkeypatch: pytest.MonkeyPatch) -> PracticeServer:
+    """A fake server, with no address or key set in the environment."""
+    monkeypatch.delenv("RESEND_API_URL", raising=False)
+    monkeypatch.delenv("RESEND_API_KEY", raising=False)
+    return PracticeServer()
+
+
+def send_one(server: PracticeServer, to: str = "delivered@resend.dev") -> None:
+    transport = httpx.MockTransport(server.answer)
+    cli.main(["send-one", str(FIRST_ISSUE), "--to", to], transport)
+
+
+def test_send_one_posts_to_emails_on_the_default_address(
+    server: PracticeServer,
+) -> None:
+    send_one(server)
+
+    first = server.requests[0]
+    assert (first.method, str(first.url)) == ("POST", "http://localhost:4000/emails")
+
+
+def test_send_one_sends_the_practice_key_as_a_bearer_header(
+    server: PracticeServer,
+) -> None:
+    send_one(server)
+
+    assert server.requests[0].headers["Authorization"] == "Bearer re_practice"
+
+
+def test_send_one_sends_sender_recipient_subject_and_text(
+    server: PracticeServer,
+) -> None:
+    send_one(server)
+
+    body = json.loads(server.requests[0].content)
+    assert sorted(body) == ["from", "subject", "text", "to"]
+    assert body["from"] == "onboarding@resend.dev"
+    assert body["to"] == "delivered@resend.dev"
+    assert body["subject"] == "Sparkletts home delivery starts Monday"
+    assert "{{" not in body["text"]
+
+
+def test_send_one_takes_the_address_and_key_from_the_environment(
+    server: PracticeServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("RESEND_API_URL", "http://localhost:5055")
+    monkeypatch.setenv("RESEND_API_KEY", "re_other_practice")
+
+    send_one(server)
+
+    first = server.requests[0]
+    assert str(first.url) == "http://localhost:5055/emails"
+    assert first.headers["Authorization"] == "Bearer re_other_practice"
+
+
+@pytest.mark.parametrize(
+    "address", ["https://api.resend.com", "http://localhost.example.com:4000"]
+)
+def test_send_one_refuses_an_address_that_is_not_localhost(
+    address: str, server: PracticeServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("RESEND_API_URL", address)
+
+    with pytest.raises(SystemExit) as stopped:
+        send_one(server)
+
+    assert stopped.value.code == 2
+    assert server.requests == []
+
+
+def test_send_one_refuses_a_recipient_at_another_domain(
+    server: PracticeServer,
+) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        send_one(server, "someone@gmail.com")
+
+    assert stopped.value.code == 2
+    assert server.requests == []
+
+
+def test_send_one_allows_a_recipient_at_example_com(server: PracticeServer) -> None:
+    send_one(server, "someone@example.com")
+
+    assert json.loads(server.requests[0].content)["to"] == "someone@example.com"
+
+
+def test_send_one_prints_the_status_code_and_id(
+    server: PracticeServer, capsys: pytest.CaptureFixture[str]
+) -> None:
+    send_one(server)
+
+    output = capsys.readouterr().out
+    assert "200" in output
+    assert "email-1" in output
+
+
+def test_send_one_gets_the_email_back_and_prints_its_status(
+    server: PracticeServer, capsys: pytest.CaptureFixture[str]
+) -> None:
+    send_one(server)
+
+    second = server.requests[1]
+    assert (second.method, second.url.path) == ("GET", "/emails/email-1")
+    assert "delivered" in capsys.readouterr().out
+
+
+def test_send_one_explains_a_server_that_is_not_running_in_one_sentence(
+    server: PracticeServer, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused", request=request)
+
+    arguments = ["send-one", str(FIRST_ISSUE), "--to", "delivered@resend.dev"]
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(arguments, httpx.MockTransport(refuse))
+
+    assert stopped.value.code == 2
+    assert len(capsys.readouterr().err.splitlines()) == 1
