@@ -1,17 +1,13 @@
 """The checks: the rules an email issue must follow, as in docs/email-rules.md."""
 
-import re
-
-from mailroom.issue import body_lines, header_value
+from mailroom.issue import FIRST_NAME_PLACEHOLDER, Issue
 
 SUBJECT_LIMIT = 50  # the longest subject allowed, in characters
 PREVIEW_LIMIT = 90  # the longest preview allowed, in characters
-LINK_PATTERN = re.compile(r"https?://", re.IGNORECASE)
 
 
-def _check_header(issue_text: str, name: str, limit: int) -> list[str]:
-    """Return the problems with the "Subject:" or "Preview:" line."""
-    value = header_value(issue_text, name)
+def _check_header(value: str | None, name: str, limit: int) -> list[str]:
+    """Return the problems with the subject or the preview."""
     if value is None:
         return [f"{name} line is missing"]
     if not value:
@@ -21,24 +17,23 @@ def _check_header(issue_text: str, name: str, limit: int) -> list[str]:
     return []
 
 
-def check_subject(issue_text: str) -> list[str]:
+def check_subject(issue: Issue) -> list[str]:
     """Return the problems with an issue's subject, empty when it is fine."""
-    return _check_header(issue_text, "Subject", SUBJECT_LIMIT)
+    return _check_header(issue.subject, "Subject", SUBJECT_LIMIT)
 
 
-def check_issue(issue_text: str) -> list[str]:
+def check_issue(issue: Issue) -> list[str]:
     """Return every problem in an issue, empty when it is fine."""
-    problems = check_subject(issue_text)
-    problems += _check_header(issue_text, "Preview", PREVIEW_LIMIT)
+    problems = check_subject(issue)
+    problems += _check_header(issue.preview, "Preview", PREVIEW_LIMIT)
 
-    lines = body_lines(issue_text)
-    body = "\n".join(lines)
-    if "{{first_name}}" not in body:
+    body = issue.body
+    if FIRST_NAME_PLACEHOLDER not in body:
         problems.append("Body does not contain {{first_name}}")
-    links = len(LINK_PATTERN.findall(body))
+    links = len(issue.links)
     if links != 1:
         problems.append(f"Body needs exactly one link, found {links}")
-    if not any(line.startswith("Hi ") for line in lines):
+    if not any(line.startswith("Hi ") for line in body.split("\n")):
         problems.append('Greeting is missing: no body line starts with "Hi "')
     if "{{company_address}}" not in body or "{{unsubscribe_url}}" not in body:
         problems.append(

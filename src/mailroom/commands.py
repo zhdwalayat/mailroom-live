@@ -11,20 +11,23 @@ from datetime import date
 from pathlib import Path
 
 from mailroom.checks import check_issue
+from mailroom.issue import Issue
 from mailroom.subscribers import (
+    Subscriber,
     count_emails,
     find_problems,
     group_subscribers,
     is_date,
     next_send_date,
+    parse_subscribers,
     read_file,
     recent_subscribers,
     subscribers_file,
 )
 
 
-def read_checked_file() -> str:
-    """Return the subscriber file text after checking it.
+def read_checked_subscribers(today: date) -> list[Subscriber]:
+    """Return the subscribers in the file after checking it.
 
     If the file cannot be read or has mistakes, report that and stop.
     """
@@ -34,20 +37,20 @@ def read_checked_file() -> str:
     except (OSError, UnicodeDecodeError) as error:
         sys.exit(f"Cannot read {path}: {error}")
 
-    problems = find_problems(text)
+    problems = find_problems(text, today)
     if problems:
         print(f"Found {len(problems)} problem(s) in {path}:")
         for problem in problems:
             print(f"- {problem}")
         sys.exit(1)
-    return text
+    return parse_subscribers(text)
 
 
 def report() -> None:
     """Read the subscriber file, check it and print the size of each group."""
-    text = read_checked_file()
-    print(f"Checked {count_emails(text)} subscribers. No problems found.")
-    for group, members in group_subscribers(text).items():
+    subscribers = read_checked_subscribers(date.today())
+    print(f"Checked {count_emails(subscribers)} subscribers. No problems found.")
+    for group, members in group_subscribers(subscribers).items():
         print(f"- {group}: {len(members)}")
 
 
@@ -96,7 +99,7 @@ def _check_issue_file(path: Path) -> None:
     except (OSError, UnicodeDecodeError) as error:
         sys.exit(f"Cannot read {path}: {error}")
 
-    problems = check_issue(text)
+    problems = check_issue(Issue.from_text(text))
     for problem in problems:
         print(problem)
     if problems:
@@ -120,6 +123,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         return
 
     days: int = arguments.since_days
-    text = read_checked_file()
-    count = len(recent_subscribers(text, run_date, days))
+    # The file is checked against the real date, even for an earlier run date.
+    subscribers = read_checked_subscribers(date.today())
+    count = len(recent_subscribers(subscribers, run_date, days))
     print(f"{count} subscribers joined in the last {days} days (run date {run_date}).")

@@ -7,6 +7,7 @@ import pytest
 
 from mailroom.checks import check_issue, check_subject
 from mailroom.commands import report as main
+from mailroom.issue import Issue
 from mailroom.subscribers import (
     DEFAULT_FILE,
     FILE_SETTING,
@@ -14,12 +15,15 @@ from mailroom.subscribers import (
     find_problems,
     group_subscribers,
     next_send_date,
+    parse_subscribers,
     read_file,
     recent_subscribers,
     subscribers_file,
 )
 
 DATA_FILE = Path(__file__).parent / "data" / "subscribers.csv"
+SIGNUPS_FILE = Path(__file__).parent / "data" / "new-signups.csv"
+TODAY = date(2026, 12, 3)  # the date the file checks treat as today
 
 HEADER = "first_name,last_name,email,group,joined_on,consent\n"
 GOOD_ROW = "Sam,Lee,sam.lee@example.com,tea-curious,2026-09-14,waitlist form\n"
@@ -32,13 +36,13 @@ THREE_ROWS = (
 
 def problems_for_row(row: str) -> list[str]:
     """Return the problems in a file whose only subscriber is the given row."""
-    return find_problems(HEADER + row + "\n")
+    return find_problems(HEADER + row + "\n", TODAY)
 
 
 def counts_as_recent(joined_on: str) -> bool:
     """Say whether this join date counts in the 30 days up to 2026-11-20."""
     text = HEADER + f"A,B,a@example.com,g,{joined_on},form\n"
-    return len(recent_subscribers(text, date(2026, 11, 20), 30)) == 1
+    return len(recent_subscribers(parse_subscribers(text), date(2026, 11, 20), 30)) == 1
 
 
 def use_subscribers_file(
@@ -58,7 +62,7 @@ def test_read_file_returns_text() -> None:
 
 
 def test_count_emails_finds_24_in_sample_data() -> None:
-    assert count_emails(read_file(DATA_FILE)) == 24
+    assert count_emails(parse_subscribers(read_file(DATA_FILE))) == 24
 
 
 def test_subscribers_file_uses_the_setting(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -79,23 +83,23 @@ def test_subscribers_file_uses_default_without_setting(
 
 
 def test_find_problems_accepts_good_file() -> None:
-    assert find_problems(HEADER + GOOD_ROW) == []
+    assert find_problems(HEADER + GOOD_ROW, TODAY) == []
 
 
 def test_find_problems_names_missing_column() -> None:
     text = "first_name,last_name,group,joined_on,consent\n"
 
-    assert find_problems(text) == ["Missing columns: email"]
+    assert find_problems(text, TODAY) == ["Missing columns: email"]
 
 
 def test_find_problems_reports_empty_email() -> None:
-    problems = problems_for_row("A,B,,g,2026-09-14,form")
+    problems = problems_for_row("A,B,,tea-curious,2026-09-14,form")
 
     assert problems == ["Line 2: email is empty or not valid"]
 
 
 def test_find_problems_reports_email_without_at_sign() -> None:
-    problems = problems_for_row("A,B,a.example.com,g,2026-09-14,form")
+    problems = problems_for_row("A,B,a.example.com,tea-curious,2026-09-14,form")
 
     assert problems == ["Line 2: email is empty or not valid"]
 
@@ -103,7 +107,7 @@ def test_find_problems_reports_email_without_at_sign() -> None:
 def test_find_problems_reports_repeated_email_ignoring_capitals() -> None:
     text = HEADER + GOOD_ROW + GOOD_ROW.replace("sam.lee", "Sam.Lee")
 
-    assert find_problems(text) == ["Line 3: email repeats line 2"]
+    assert find_problems(text, TODAY) == ["Line 3: email repeats line 2"]
 
 
 def test_find_problems_reports_empty_group() -> None:
@@ -113,19 +117,19 @@ def test_find_problems_reports_empty_group() -> None:
 
 
 def test_find_problems_reports_date_in_wrong_format() -> None:
-    problems = problems_for_row("A,B,a@example.com,g,14/09/2026,form")
+    problems = problems_for_row("A,B,a@example.com,tea-curious,14/09/2026,form")
 
     assert problems == ["Line 2: joined_on is not a YYYY-MM-DD date"]
 
 
 def test_find_problems_reports_date_not_in_calendar() -> None:
-    problems = problems_for_row("A,B,a@example.com,g,2026-02-30,form")
+    problems = problems_for_row("A,B,a@example.com,tea-curious,2026-02-30,form")
 
     assert problems == ["Line 2: joined_on is not a YYYY-MM-DD date"]
 
 
 def test_find_problems_reports_empty_consent() -> None:
-    problems = problems_for_row("A,B,a@example.com,g,2026-09-14,")
+    problems = problems_for_row("A,B,a@example.com,tea-curious,2026-09-14,")
 
     assert problems == ["Line 2: consent is empty"]
 
@@ -136,26 +140,55 @@ def test_find_problems_reports_wrong_number_of_values() -> None:
     assert problems == ["Line 2: expected 6 values, found 5"]
 
 
+def test_find_problems_accepts_a_known_group() -> None:
+    assert problems_for_row("A,B,a@example.com,gift-buyers,2026-09-14,form") == []
+
+
+def test_find_problems_reports_an_unknown_group() -> None:
+    problems = problems_for_row("A,B,a@example.com,Gift Buyers,2026-09-14,form")
+
+    assert len(problems) == 1
+    assert "unknown group" in problems[0]
+
+
+def test_find_problems_accepts_a_join_date_of_today() -> None:
+    assert problems_for_row("A,B,a@example.com,gift-buyers,2026-12-03,form") == []
+
+
+def test_find_problems_reports_a_join_date_after_today() -> None:
+    problems = problems_for_row("A,B,a@example.com,gift-buyers,2026-12-04,form")
+
+    assert len(problems) == 1
+    assert "after today" in problems[0]
+
+
+def test_find_problems_finds_five_bad_lines_in_new_signups() -> None:
+    problems = find_problems(read_file(SIGNUPS_FILE), TODAY)
+
+    lines = [problem.split(":")[0] for problem in problems]
+    assert lines == ["Line 3", "Line 4", "Line 5", "Line 6", "Line 8"]
+
+
 # Grouping
 
 
 def test_group_subscribers_orders_groups_by_name() -> None:
-    groups = group_subscribers(HEADER + THREE_ROWS)
+    groups = group_subscribers(parse_subscribers(HEADER + THREE_ROWS))
 
     assert list(groups) == ["gift-buyers", "tea-curious"]
 
 
 def test_group_subscribers_puts_people_in_their_group() -> None:
-    groups = group_subscribers(HEADER + THREE_ROWS)
+    groups = group_subscribers(parse_subscribers(HEADER + THREE_ROWS))
 
-    assert [row["email"] for row in groups["tea-curious"]] == [
+    assert [person.email for person in groups["tea-curious"]] == [
         "a@example.com",
         "e@example.com",
     ]
 
 
 def test_group_subscribers_finds_8_in_each_sample_group() -> None:
-    groups = group_subscribers(read_file(DATA_FILE))
+    groups = group_subscribers(parse_subscribers(read_file(DATA_FILE)))
 
     assert {name: len(members) for name, members in groups.items()} == {
         "daily-drinkers": 8,
@@ -218,7 +251,9 @@ def test_main_explains_a_file_it_cannot_read(
 
 
 def test_recent_subscribers_finds_7_in_sample_data() -> None:
-    recent = recent_subscribers(read_file(DATA_FILE), date(2026, 11, 20), 30)
+    recent = recent_subscribers(
+        parse_subscribers(read_file(DATA_FILE)), date(2026, 11, 20), 30
+    )
 
     assert len(recent) == 7
 
@@ -246,9 +281,10 @@ def test_recent_subscribers_keeps_the_file_order() -> None:
         "C,D,c@example.com,g,2026-10-21,form\n"
     )
 
-    recent = recent_subscribers(text, date(2026, 11, 20), 30)
+    recent = recent_subscribers(parse_subscribers(text), date(2026, 11, 20), 30)
 
-    assert [row["joined_on"] for row in recent] == ["2026-11-20", "2026-10-21"]
+    joined = [person.joined_on.isoformat() for person in recent]
+    assert joined == ["2026-11-20", "2026-10-21"]
 
 
 # The next send
@@ -268,19 +304,19 @@ def test_next_send_date_moves_on_when_run_date_is_a_first_monday() -> None:
 def test_check_subject_accepts_a_good_subject() -> None:
     issue = "Subject: Sparkletts home delivery starts Monday\n\nHi there,\n"
 
-    assert check_subject(issue) == []
+    assert check_subject(Issue.from_text(issue)) == []
 
 
 def test_check_subject_accepts_50_characters() -> None:
     issue = "Subject: Your 19 L Big Bottle arrives at your door, Monday.\n\nHi there,\n"
 
-    assert check_subject(issue) == []
+    assert check_subject(Issue.from_text(issue)) == []
 
 
 def test_check_subject_reports_51_characters_as_too_long() -> None:
     issue = "Subject: Your 19 L Big Bottle arrives at your door on Monday\n\nHi there,\n"
 
-    problems = check_subject(issue)
+    problems = check_subject(Issue.from_text(issue))
 
     assert len(problems) == 1
     assert "too long" in problems[0]
@@ -289,7 +325,7 @@ def test_check_subject_reports_51_characters_as_too_long() -> None:
 def test_check_subject_reports_an_empty_subject() -> None:
     issue = "Subject:\n\nHi there,\n"
 
-    problems = check_subject(issue)
+    problems = check_subject(Issue.from_text(issue))
 
     assert len(problems) == 1
     assert "empty" in problems[0]
@@ -298,7 +334,7 @@ def test_check_subject_reports_an_empty_subject() -> None:
 def test_check_subject_reports_a_subject_of_only_spaces_as_empty() -> None:
     issue = "Subject:    \n\nHi there,\n"
 
-    problems = check_subject(issue)
+    problems = check_subject(Issue.from_text(issue))
 
     assert len(problems) == 1
     assert "empty" in problems[0]
@@ -307,7 +343,7 @@ def test_check_subject_reports_a_subject_of_only_spaces_as_empty() -> None:
 def test_check_subject_reports_a_missing_subject_line() -> None:
     issue = "Hi there,\n\nSparkletts home delivery starts Monday.\n"
 
-    problems = check_subject(issue)
+    problems = check_subject(Issue.from_text(issue))
 
     assert len(problems) == 1
     assert "missing" in problems[0]
@@ -331,13 +367,13 @@ GOOD_ISSUE = (
 
 
 def test_check_issue_accepts_the_first_issue() -> None:
-    assert check_issue(read_file(FIRST_ISSUE)) == []
+    assert check_issue(first_issue()) == []
 
 
 def test_check_issue_reports_a_preview_of_91_characters() -> None:
     issue = GOOD_ISSUE.replace("Your first bottle arrives on Monday.", "x" * 91)
 
-    problems = check_issue(issue)
+    problems = check_issue(Issue.from_text(issue))
 
     assert len(problems) == 1
     assert "Preview is too long" in problems[0]
@@ -346,7 +382,7 @@ def test_check_issue_reports_a_preview_of_91_characters() -> None:
 def test_check_issue_reports_a_body_without_first_name() -> None:
     issue = GOOD_ISSUE.replace("Hi {{first_name}},", "Hi there,")
 
-    problems = check_issue(issue)
+    problems = check_issue(Issue.from_text(issue))
 
     assert len(problems) == 1
     assert "{{first_name}}" in problems[0]
@@ -355,7 +391,7 @@ def test_check_issue_reports_a_body_without_first_name() -> None:
 def test_check_issue_reports_two_links_counting_an_http_link() -> None:
     issue = GOOD_ISSUE + "Prices: http://sparkletts.example/prices\n"
 
-    problems = check_issue(issue)
+    problems = check_issue(Issue.from_text(issue))
 
     assert len(problems) == 1
     assert "link" in problems[0]
@@ -368,8 +404,33 @@ def test_check_issue_reports_missing_footer_and_greeting_separately() -> None:
         "{{company_address}} - Unsubscribe: {{unsubscribe_url}}\n", ""
     )
 
-    problems = check_issue(issue)
+    problems = check_issue(Issue.from_text(issue))
 
     assert len(problems) == 2
     assert any("Greeting" in problem for problem in problems)
     assert any("Footer" in problem for problem in problems)
+
+
+# The Issue object. The cases and their answers were chosen by the project owner.
+
+
+def first_issue() -> Issue:
+    """Return issues/issue-01.md as an Issue."""
+    return Issue.from_text(read_file(FIRST_ISSUE))
+
+
+def test_first_issue_has_one_link() -> None:
+    assert first_issue().links == ["https://sparkletts.example/delivery"]
+
+
+def test_personalize_puts_the_first_name_in() -> None:
+    body = first_issue().personalize("Ayesha").body
+
+    assert "Hi Ayesha," in body
+    assert "{{first_name}}" not in body
+
+
+def test_personalize_leaves_the_unsubscribe_placeholder() -> None:
+    body = first_issue().personalize("Ayesha").body
+
+    assert "{{unsubscribe_url}}" in body

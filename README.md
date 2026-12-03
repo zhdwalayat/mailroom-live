@@ -158,16 +158,18 @@ Ayesha,Khan,ayesha.khan@example.com,tea-curious,2026-09-14,waitlist form
 | `first_name` | First name | Column must exist |
 | `last_name` | Last name | Column must exist |
 | `email` | Email address | Filled, valid-looking and not repeated (capitals ignored) |
-| `group` | Subscriber group | Not empty |
-| `joined_on` | Date joined | A real date written as `YYYY-MM-DD` |
+| `group` | Subscriber group | One of `daily-drinkers`, `gift-buyers` or `tea-curious` |
+| `joined_on` | Date joined | A real date written as `YYYY-MM-DD`, not after today |
 | `consent` | How the person agreed to be contacted | Not empty |
 
 Each line must also have the same number of values as the header. Put double
 quotes around a value that contains a comma. Blank lines are skipped.
 
-Groups are taken from the file. Capital letters matter, so `gift-buyers` and
-`Gift-buyers` are counted as separate groups, and so is a misspelled name. Check
-the printed list.
+Group names must be spelled exactly, including capital letters, so
+`Gift-buyers` is reported as an unknown group. Spaces around a name are ignored.
+
+The join date is always compared with today's real date. `--run-date` only
+changes which period `subscribers` counts.
 
 A file with only the header line passes the checks and reports
 `Checked 0 subscribers. No problems found.`
@@ -208,14 +210,15 @@ Rules for AI coding agents are in [AGENTS.md](AGENTS.md).
 mailroom-live-sparklett/
 ├── src/mailroom/
 │   ├── __init__.py          entry point for the mailroom command
-│   ├── subscribers.py       the subscriber list and dates
-│   ├── issue.py             finds the parts of an email issue
+│   ├── subscribers.py       the Subscriber objects, the list and dates
+│   ├── issue.py             the Issue object and its parts
 │   ├── checks.py            the email rules
 │   └── commands.py          the command line; the only module that prints
 ├── tests/
 │   ├── test_cli.py          tests for the command line
 │   ├── test_mailroom.py     tests for the logic
 │   └── data/
+│       ├── new-signups.csv  made-up rows with mistakes
 │       └── subscribers.csv  made-up sample data
 ├── data/                    your local data (not in Git)
 ├── docs/
@@ -233,10 +236,8 @@ mailroom-live-sparklett/
 - Never commit real subscriber data. This repository is public.
 - Git ignores the `data/` folder at the top of the project. It does not protect
   real data saved elsewhere inside the project.
-- The program's check results show line numbers and group names, not subscriber
-  names or email addresses. Group names are printed exactly as written (apart
-  from surrounding spaces), so check that the `group` column holds no personal
-  details before sharing the output.
+- The program's check results show line numbers and the known group names, not
+  subscriber names or email addresses.
 - Use only made-up data in tests, code, commit messages and issues.
 
 ## Limitations
