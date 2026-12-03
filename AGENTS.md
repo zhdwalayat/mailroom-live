@@ -26,7 +26,8 @@ Instructions for AI coding agents working in this repository.
 - `data/` - local subscriber data, ignored by Git
 - `docs/email-rules.md` - the rules an email issue must follow
 - `REVIEW.md` - what a reviewer checks in a pull request
-- `.claude/settings.json` - the Claude Code hook that runs `mailroom guard` before an email tool
+- `.claude/settings.json` - switches on the Claude Code hooks
+- `.claude/hooks/` - `send-guard.mjs` asks `mailroom guard` before an email tool; `check-campaign.mjs` runs `mailroom check` on an email written under `campaigns/`. Both use the installed `mailroom` tool
 - `.github/pull_request_template.md` - what every pull request fills in
 - `.github/workflows/checks.yml` - the checks GitHub runs on every pull request
 - `issues/` - email issues, such as `issue-01.md`
