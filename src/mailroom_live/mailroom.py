@@ -15,8 +15,10 @@ COLUMNS = ("first_name", "last_name", "email", "group", "joined_on", "consent")
 EMAIL_PATTERN = re.compile(r"[^@\s,]+@[^@\s,]+\.[^@\s,]+")
 DATE_PATTERN = re.compile(r"\d{4}-\d{2}-\d{2}")
 
-SUBJECT_PREFIX = "Subject:"
+# The email rules are described in docs/email-rules.md.
 SUBJECT_LIMIT = 50  # the longest subject allowed, in characters
+PREVIEW_LIMIT = 90  # the longest preview allowed, in characters
+LINK_PATTERN = re.compile(r"https?://", re.IGNORECASE)
 
 
 def subscribers_file() -> Path:
@@ -133,25 +135,62 @@ def next_send_date(run_date: date) -> date:
     return next_month + timedelta(days=-next_month.weekday() % 7)
 
 
-def check_subject(issue_text: str) -> list[str]:
-    """Return the problems with an issue's subject, empty when it is fine.
+def _check_header(issue_text: str, name: str, limit: int) -> list[str]:
+    """Return the problems with the "Subject:" or "Preview:" line.
 
-    The subject is the text after "Subject:" on the first line that starts with
-    it. Spaces around the subject are not counted.
+    The value is the text after the name on the first line that starts with it.
+    Spaces around the value are not counted.
     """
+    prefix = f"{name}:"
     for line in issue_text.splitlines():
-        if line.startswith(SUBJECT_PREFIX):
-            subject = line.removeprefix(SUBJECT_PREFIX).strip()
+        if line.startswith(prefix):
+            value = line.removeprefix(prefix).strip()
             break
     else:
-        return ["Subject line is missing"]
+        return [f"{name} line is missing"]
 
-    if not subject:
-        return ["Subject is empty"]
-    if len(subject) > SUBJECT_LIMIT:
-        length = len(subject)
-        return [f"Subject is too long: {length} characters, limit {SUBJECT_LIMIT}"]
+    if not value:
+        return [f"{name} is empty"]
+    if len(value) > limit:
+        return [f"{name} is too long: {len(value)} characters, limit {limit}"]
     return []
+
+
+def check_subject(issue_text: str) -> list[str]:
+    """Return the problems with an issue's subject, empty when it is fine."""
+    return _check_header(issue_text, "Subject", SUBJECT_LIMIT)
+
+
+def _body_lines(issue_text: str) -> list[str]:
+    """Return the issue's lines without its subject and preview lines."""
+    lines = issue_text.splitlines()
+    for prefix in ("Subject:", "Preview:"):
+        for index, line in enumerate(lines):
+            if line.startswith(prefix):
+                del lines[index]
+                break
+    return lines
+
+
+def check_issue(issue_text: str) -> list[str]:
+    """Return every problem in an issue, empty when it is fine."""
+    problems = check_subject(issue_text)
+    problems += _check_header(issue_text, "Preview", PREVIEW_LIMIT)
+
+    lines = _body_lines(issue_text)
+    body = "\n".join(lines)
+    if "{{first_name}}" not in body:
+        problems.append("Body does not contain {{first_name}}")
+    links = len(LINK_PATTERN.findall(body))
+    if links != 1:
+        problems.append(f"Body needs exactly one link, found {links}")
+    if not any(line.startswith("Hi ") for line in lines):
+        problems.append('Greeting is missing: no body line starts with "Hi "')
+    if "{{company_address}}" not in body or "{{unsubscribe_url}}" not in body:
+        problems.append(
+            "Footer needs both {{company_address}} and {{unsubscribe_url}}"
+        )
+    return problems
 
 
 def read_checked_file() -> str:

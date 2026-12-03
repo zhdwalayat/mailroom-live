@@ -8,6 +8,7 @@ import pytest
 from mailroom_live.mailroom import (
     DEFAULT_FILE,
     FILE_SETTING,
+    check_issue,
     check_subject,
     count_emails,
     find_problems,
@@ -311,3 +312,65 @@ def test_check_subject_reports_a_missing_subject_line() -> None:
 
     assert len(problems) == 1
     assert "missing" in problems[0]
+
+
+# The whole issue, against docs/email-rules.md. The cases and their answers were
+# chosen by the project owner.
+
+FIRST_ISSUE = Path(__file__).parent.parent / "issues" / "issue-01.md"
+
+GOOD_ISSUE = (
+    "Subject: Sparkletts home delivery starts Monday\n"
+    "Preview: Your first bottle arrives on Monday.\n"
+    "\n"
+    "Hi {{first_name}},\n"
+    "\n"
+    "[Start my delivery](https://sparkletts.example/delivery)\n"
+    "\n"
+    "{{company_address}} - Unsubscribe: {{unsubscribe_url}}\n"
+)
+
+
+def test_check_issue_accepts_the_first_issue() -> None:
+    assert check_issue(read_file(FIRST_ISSUE)) == []
+
+
+def test_check_issue_reports_a_preview_of_91_characters() -> None:
+    issue = GOOD_ISSUE.replace("Your first bottle arrives on Monday.", "x" * 91)
+
+    problems = check_issue(issue)
+
+    assert len(problems) == 1
+    assert "Preview is too long" in problems[0]
+
+
+def test_check_issue_reports_a_body_without_first_name() -> None:
+    issue = GOOD_ISSUE.replace("Hi {{first_name}},", "Hi there,")
+
+    problems = check_issue(issue)
+
+    assert len(problems) == 1
+    assert "{{first_name}}" in problems[0]
+
+
+def test_check_issue_reports_two_links_counting_an_http_link() -> None:
+    issue = GOOD_ISSUE + "Prices: http://sparkletts.example/prices\n"
+
+    problems = check_issue(issue)
+
+    assert len(problems) == 1
+    assert "link" in problems[0]
+
+
+def test_check_issue_reports_missing_footer_and_greeting_separately() -> None:
+    # {{first_name}} stays in the body, so only the two intended rules are broken.
+    issue = GOOD_ISSUE.replace("Hi {{first_name}},", "Good news, {{first_name}}.")
+    issue = issue.replace(
+        "{{company_address}} - Unsubscribe: {{unsubscribe_url}}\n", ""
+    )
+
+    problems = check_issue(issue)
+
+    assert len(problems) == 2
+    assert any("Greeting" in problem for problem in problems)
+    assert any("Footer" in problem for problem in problems)

@@ -1,0 +1,15 @@
+# Email rules
+
+An issue is a text file with a `Subject:` line, a `Preview:` line and then the
+body. Each broken rule below counts as one problem.
+
+| Rule | A problem is |
+|---|---|
+| Subject | No `Subject:` line, an empty subject, or more than 50 characters |
+| Preview | No `Preview:` line, an empty preview, or more than 90 characters |
+| First name | The body does not contain `{{first_name}}` |
+| Link | The body does not have exactly one link starting `http://` or `https://` |
+| Greeting | No line in the body starts with `Hi ` |
+| Footer | The body lacks `{{company_address}}` or `{{unsubscribe_url}}` |
+
+Spaces before and after the subject and the preview are not counted.
