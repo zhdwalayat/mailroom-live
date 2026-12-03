@@ -70,5 +70,5 @@ Instructions for AI coding agents working in this repository.
 ## How I learn
 
 - My reference book: <https://agentfactory.panaversity.org/>
-- I have completed up to 15.1 of that book.
+- I have completed up to 15.4 of that book.
 - Explain in simple words, define any new term, and give one short example.
