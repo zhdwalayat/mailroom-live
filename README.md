@@ -327,7 +327,8 @@ Cannot read missing.csv: there is no such file.
 | Type check (strict) | `uv run pyright` |
 
 The tests are pytest tests in `tests/`, one for each behavior. They use made-up
-subscriber data, read `issues/issue-01.md` and never read `data/`.
+subscriber data and their own copy of the first issue in `tests/data/`, and
+never read `data/`.
 
 GitHub runs the same checks on every pull request: `uv sync`, the tests, the type
 check and `mailroom check` on every file in `issues/`. `main` accepts changes
@@ -352,6 +353,7 @@ mailroom-live-sparklett/
 │   ├── test_cli.py          tests for the command line
 │   ├── test_mailroom.py     tests for the logic
 │   └── data/
+│       ├── issue-01.md      the tests' copy of the first issue
 │       ├── new-signups.csv  made-up rows with mistakes
 │       └── subscribers.csv  made-up sample data
 ├── data/                    your local data (not in Git)
@@ -366,6 +368,7 @@ mailroom-live-sparklett/
 ├── pyproject.toml           project, pytest and Pyright settings
 ├── uv.lock                  locked dependency versions
 ├── AGENTS.md                rules for AI coding agents
+├── REVIEW.md                what a reviewer checks
 └── CLAUDE.md                imports AGENTS.md
 ```
 
