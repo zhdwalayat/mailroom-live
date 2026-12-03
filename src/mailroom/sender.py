@@ -1,11 +1,14 @@
 """Sending: talk to the practice email server. Nothing here prints."""
 
+import asyncio
 import os
+import time
 from dataclasses import dataclass
 from typing import Self, cast
 
 import httpx
 
+from mailroom.plan import Entry
 from mailroom.subscribers import EMAIL_PATTERN
 
 URL_SETTING = "RESEND_API_URL"
@@ -13,6 +16,7 @@ KEY_SETTING = "RESEND_API_KEY"
 DEFAULT_URL = "http://localhost:4000"
 DEFAULT_KEY = "re_practice"
 SENDER = "onboarding@resend.dev"
+START_COMMAND = "npx emulate start --service resend"  # the practice server
 
 # The two guards: where we may send, and to whom.
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
@@ -25,6 +29,18 @@ class RefusedError(ValueError):
 
 class ServerError(RuntimeError):
     """The server could not be reached or gave an unusable answer."""
+
+
+class NotRunningError(ServerError):
+    """Nothing is listening at the server's address."""
+
+
+class SendStoppedError(ServerError):
+    """Sending a plan had to stop before every email was answered."""
+
+    def __init__(self, sentence: str, accepted: int) -> None:
+        super().__init__(sentence)
+        self.accepted = accepted  # how many had been accepted before the stop
 
 
 @dataclass(frozen=True)
@@ -49,6 +65,22 @@ class Answer:
 
     status_code: int
     fields: dict[str, object]
+
+    @property
+    def accepted(self) -> bool:
+        """Whether the status code is one of the success codes."""
+        return 200 <= self.status_code < 300
+
+    @property
+    def email_id(self) -> str | None:
+        """The id of the email, if the server accepted it and gave one."""
+        found = self.fields.get("id")
+        return found if self.accepted and isinstance(found, str) else None
+
+    @property
+    def message(self) -> str:
+        """The server's own explanation, without a closing full stop."""
+        return str(self.fields.get("message") or "no message given").rstrip(".")
 
 
 def refuse_unsafe(server: Server, recipient: str) -> None:
@@ -80,12 +112,18 @@ def open_client(
     )
 
 
-def _ask(client: httpx.Client, request: httpx.Request) -> Answer:
-    """Send one request and read the answer."""
-    try:
-        response = client.send(request)
-    except httpx.HTTPError:
-        raise ServerError(f"Cannot reach the server at {client.base_url}.") from None
+def _failure(url: httpx.URL, error: httpx.HTTPError) -> ServerError:
+    """Turn a failed request into a one-sentence error."""
+    if isinstance(error, httpx.ConnectError):
+        return NotRunningError(
+            f"The practice server is not running at {url}; "
+            f'start it with "{START_COMMAND}".'
+        )
+    return ServerError(f"Cannot reach the server at {url}.")
+
+
+def _read(response: httpx.Response) -> Answer:
+    """Read the status code and fields of the server's response."""
     try:
         content: object = response.json()
     except ValueError:
@@ -94,12 +132,85 @@ def _ask(client: httpx.Client, request: httpx.Request) -> Answer:
     return Answer(response.status_code, fields)
 
 
+def _ask(client: httpx.Client, request: httpx.Request) -> Answer:
+    """Send one request, once, and read the answer. Nothing is retried."""
+    try:
+        response = client.send(request)
+    except httpx.HTTPError as error:
+        raise _failure(client.base_url, error) from None
+    return _read(response)
+
+
+def _email(to: str, subject: str, text: str) -> dict[str, str]:
+    """Return what the server needs to send one email."""
+    return {"from": SENDER, "to": to, "subject": subject, "text": text}
+
+
 def post_email(client: httpx.Client, to: str, subject: str, text: str) -> Answer:
     """Ask the server to send one email."""
-    email = {"from": SENDER, "to": to, "subject": subject, "text": text}
+    email = _email(to, subject, text)
     return _ask(client, client.build_request("POST", "/emails", json=email))
 
 
 def get_email(client: httpx.Client, email_id: str) -> Answer:
     """Ask the server about an email it accepted."""
     return _ask(client, client.build_request("GET", f"/emails/{email_id}"))
+
+
+def send_in_turn(
+    client: httpx.Client, entries: list[Entry], latency: float
+) -> list[Answer]:
+    """Send the entries one by one, waiting latency seconds before each request."""
+    answers: list[Answer] = []
+    for entry in entries:
+        time.sleep(latency)
+        try:
+            answers.append(post_email(client, entry.to, entry.subject, entry.text))
+        except ServerError as error:
+            accepted = sum(answer.email_id is not None for answer in answers)
+            raise SendStoppedError(str(error), accepted) from None
+    return answers
+
+
+def open_async_client(
+    server: Server, transport: httpx.AsyncBaseTransport | None = None
+) -> httpx.AsyncClient:
+    """Like open_client, for sending several emails at once."""
+    return httpx.AsyncClient(
+        base_url=server.url,
+        headers={"Authorization": f"Bearer {server.key}"},
+        timeout=10,
+        trust_env=False,
+        transport=transport,
+    )
+
+
+async def send_at_once(
+    client: httpx.AsyncClient, entries: list[Entry], latency: float, limit: int
+) -> list[Answer]:
+    """Send the entries with at most limit in progress, answers in the plan's order.
+
+    Each request waits latency seconds first. Nothing is retried.
+    """
+    answers: list[Answer | None] = [None] * len(entries)
+    slots = asyncio.Semaphore(limit)
+
+    async def send(position: int, entry: Entry) -> None:
+        async with slots:
+            await asyncio.sleep(latency)
+            email = _email(entry.to, entry.subject, entry.text)
+            request = client.build_request("POST", "/emails", json=email)
+            try:
+                response = await client.send(request)
+            except httpx.HTTPError as error:
+                raise _failure(client.base_url, error) from None
+            answers[position] = _read(response)
+
+    try:
+        async with asyncio.TaskGroup() as group:
+            for position, entry in enumerate(entries):
+                group.create_task(send(position, entry))
+    except* ServerError as errors:
+        accepted = sum(bool(answer and answer.email_id) for answer in answers)
+        raise SendStoppedError(str(errors.exceptions[0]), accepted) from None
+    return [answer for answer in answers if answer is not None]

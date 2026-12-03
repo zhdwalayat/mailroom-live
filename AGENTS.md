@@ -7,7 +7,7 @@ Instructions for AI coding agents working in this repository.
 - Name: `mailroom-live-sparklett`
 - Language: Python 3.15 (`requires-python = ">=3.15"`)
 - Package manager: [uv](https://docs.astral.sh/uv/)
-- Current state: early development. The program reads the subscriber CSV, reports mistakes in it, counts the subscribers in each group and those who joined recently, works out the next send date and checks an email issue against the email rules. It does not send real email; `send-one` sends to a practice server on this computer.
+- Current state: early development. The program reads the subscriber CSV, reports mistakes in it, counts the subscribers in each group and those who joined recently, works out the next send date and checks an email issue against the email rules. It does not send real email; `send` and `send-one` send to a practice server on this computer.
 
 ## Layout
 
@@ -17,6 +17,7 @@ Instructions for AI coding agents working in this repository.
   - `checks.py` - the email rules
   - `plan.py` - builds the send plan
   - `sender.py` - talks to the practice email server
+  - `resend_sender.py` - the same single send, written with the `resend` package, for comparison
   - `commands.py` - the command line
 - `tests/` - pytest tests: `test_mailroom.py` for the logic, `test_cli.py` for the command line
 - `tests/data/` - made-up sample data for the tests
@@ -37,6 +38,7 @@ Instructions for AI coding agents working in this repository.
 | Check an email issue | `uv run mailroom check <issue file>` |
 | Check a sign-up file | `uv run mailroom import <file>` |
 | Plan a send without sending | `uv run mailroom send <issue file> --dry-run --run-date YYYY-MM-DD` |
+| Send the plan to the practice server | `uv run mailroom send <issue file> --run-date YYYY-MM-DD --at-once 5` |
 | Send one practice email | `uv run mailroom send-one <issue file> --to delivered@resend.dev` |
 | Type check | `uv run pyright` |
 | Run tests | `uv run pytest` |
@@ -52,6 +54,8 @@ Instructions for AI coding agents working in this repository.
 - Data from outside goes through the model before any code uses it.
 - Report every problem with its row. No traceback for a user's mistake.
 - The key and the address come from the environment. Sending works only against localhost.
+- Handle each status on purpose. Never retry a 4xx.
+- Send with a limit on how many at once.
 - Add dependencies with `uv add <package>`, or `uv add --dev <package>` for development tools.
 - Do not edit `uv.lock` by hand.
 - The checks are now pytest tests in `tests/`. Write one test per behavior and name it for the behavior it checks. Tests that need sample data read `tests/data/subscribers.csv`, which must hold only made-up data.
@@ -63,5 +67,5 @@ Instructions for AI coding agents working in this repository.
 ## How I learn
 
 - My reference book: <https://agentfactory.panaversity.org/>
-- I have completed up to 14.7 of that book.
+- I have completed up to 15.1 of that book.
 - Explain in simple words, define any new term, and give one short example.

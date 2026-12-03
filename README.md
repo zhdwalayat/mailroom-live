@@ -124,18 +124,43 @@ uv run mailroom send issues/issue-01.md --dry-run --run-date 2026-12-07
 
 The command checks the issue, then the subscriber list, and writes
 `outbox/plan.json`: the run date and one entry per subscriber with `to`,
-`subject` and `text`. **Nothing is sent**, and real sending is not built, so
-`--dry-run` is required. If a check fails or a placeholder has no value, no new
-plan is written; a plan from an earlier run stays where it is.
+`subject` and `text`. **With `--dry-run`, nothing is sent.** If a check fails or
+a placeholder has no value, no new plan is written; a plan from an earlier run
+stays where it is.
 
 The offer and the delivery areas are filled with the marked samples
 `[sample offer]` and `[sample areas]`. Replace them before any real send.
 
 The plan holds subscriber addresses, so Git ignores `outbox/`.
 
+## Send the whole plan to the practice server
+
+```powershell
+uv run mailroom send issues/issue-01.md --run-date 2026-12-07 --latency 0.3
+```
+
+```powershell
+uv run mailroom send issues/issue-01.md --run-date 2026-12-07 --latency 0.3 --at-once 5
+```
+
+Without `--dry-run`, every email in the plan is sent to the practice server.
+The first command sends them one by one; `--at-once 5` uses `asyncio` and has at
+most five in progress. `--latency` waits that many seconds before each request.
+Results are printed by their number in the plan, then the time taken.
+
+Every recipient must pass the guards below before anything is sent. A refused
+email is not retried. If the server cannot be reached, sending stops and says
+how many had been accepted. Running the command again sends everything again.
+
 ## Send one practice email
 
-Start your practice email server first, then:
+Start the practice email server in its own terminal:
+
+```powershell
+npx emulate start --service resend
+```
+
+Then, in another terminal:
 
 ```powershell
 uv run mailroom send-one issues/issue-01.md --to delivered@resend.dev
@@ -149,6 +174,15 @@ the email back and prints its status.
 |---|---|---|
 | `RESEND_API_URL` | The practice server's address | `http://localhost:4000` |
 | `RESEND_API_KEY` | The key, sent as a Bearer header | `re_practice` |
+
+| What happens | What `send-one` says | Exit code |
+|---|---|---|
+| The server rejects the email (422) | The server's own message | 1 |
+| The server does not know the id (404) | That the id is unknown | 1 |
+| Any other refusal | The server's message | 1 |
+| Nothing is listening | That the practice server is not running, and how to start it | 2 |
+
+A request is made once: a refusal is never retried.
 
 Two guards cannot be switched off: the address must be on this computer
 (`localhost`, `127.0.0.1` or `::1`), and the recipient must be at
