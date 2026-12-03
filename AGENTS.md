@@ -66,6 +66,7 @@ Instructions for AI coding agents working in this repository.
 - The checks must pass before a merge. `main` is protected: a pull request and the passing `checks` workflow are required.
 - Add dependencies with `uv add <package>`, or `uv add --dev <package>` for development tools.
 - Do not edit `uv.lock` by hand.
+- Undo a bad merge with a revert pull request, then add the test that would have caught it.
 - The checks are now pytest tests in `tests/`. Write one test per behavior and name it for the behavior it checks. Tests that need sample data read `tests/data/subscribers.csv`, which must hold only made-up data.
 - Never commit secrets such as API keys or `.env` files.
 - Never commit, open or print real subscriber data.

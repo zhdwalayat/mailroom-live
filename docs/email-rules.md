@@ -10,6 +10,7 @@ body. Each broken rule below counts as one problem.
 | Repeated subject | The preview contains the whole subject, in any capitals |
 | First name | The body does not contain `{{first_name}}` |
 | Link | The body does not have exactly one link starting `http://` or `https://` |
+| Secure link | A link starts `http://` instead of `https://`; each such link is a problem of its own |
 | Greeting | No line in the body starts with `Hi ` |
 | Footer | The body lacks `{{company_address}}` or `{{unsubscribe_url}}` |
 

@@ -264,7 +264,8 @@ If the file cannot be read, the command says why and exits with code 2.
 `OK` means only that the rules passed. It does not mean the email is ready to
 send: placeholders such as `{{offer}}` and example links are accepted. Every
 `http://` or `https://` in the body counts as a link, so a link whose visible
-text is also its address counts twice.
+text is also its address counts twice. The link must start `https://`; each
+`http://` link is reported as a problem of its own.
 
 ## File format
 

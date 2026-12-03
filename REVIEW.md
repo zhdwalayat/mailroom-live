@@ -21,6 +21,8 @@ break a rule and still pass.
       decides the test cases and their answers: read every changed or deleted
       line in `tests/`.
 - [ ] A new behavior has one test, named for the behavior it checks.
+- [ ] A bad merge was undone with a revert pull request, and the test that would
+      have caught it was added afterwards.
 - [ ] Tests that need sample data read `tests/data/subscribers.csv`, which
       holds only made-up data.
 - [ ] The evidence in the pull request template is the real output of the

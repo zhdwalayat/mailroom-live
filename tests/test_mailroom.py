@@ -457,13 +457,23 @@ def test_check_issue_reports_a_body_without_first_name() -> None:
     assert "{{first_name}}" in problems[0]
 
 
-def test_check_issue_reports_two_links_counting_an_http_link() -> None:
+def test_check_issue_reports_two_links_and_an_http_link_as_two_problems() -> None:
     issue = GOOD_ISSUE + "Prices: http://sparkletts.example/prices\n"
 
     problems = check_issue(Issue.from_text(issue))
 
+    assert len(problems) == 2
+    assert any("exactly one link" in problem for problem in problems)
+    assert any("https" in problem for problem in problems)
+
+
+def test_check_issue_reports_a_single_http_link() -> None:
+    issue = GOOD_ISSUE.replace("https://", "http://")
+
+    problems = check_issue(Issue.from_text(issue))
+
     assert len(problems) == 1
-    assert "link" in problems[0]
+    assert "https" in problems[0]
 
 
 def test_check_issue_reports_missing_footer_and_greeting_separately() -> None:

@@ -45,6 +45,11 @@ def check_issue(issue: Issue) -> list[str]:
     links = len(issue.links)
     if links != 1:
         problems.append(f"Body needs exactly one link, found {links}")
+    problems += [
+        f"Link must use https, found {link}"
+        for link in issue.links
+        if link.lower().startswith("http://")
+    ]
     if not any(line.startswith("Hi ") for line in body.split("\n")):
         problems.append('Greeting is missing: no body line starts with "Hi "')
     if "{{company_address}}" not in body or "{{unsubscribe_url}}" not in body:
