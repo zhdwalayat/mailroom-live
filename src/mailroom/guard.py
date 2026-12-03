@@ -38,7 +38,7 @@ class Batch(BaseModel):
     emails: Annotated[list[Email], Field(min_length=1)]
 
 
-def _tool(name: str) -> str:
+def _tool(name: str):
     """Return the tool's own name: a server's tool is "mcp__<server>__<tool>"."""
     return name.rsplit("__", 1)[-1] if name.startswith("mcp__") else name
 
