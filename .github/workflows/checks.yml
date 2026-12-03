@@ -1,0 +1,42 @@
+name: checks
+
+on:
+  pull_request:
+
+# The checks only read the code.
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    # main requires a passing check with this name.
+    name: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.10"
+
+      - name: Install
+        run: uv sync --locked
+
+      - name: Tests
+        run: uv run --locked pytest
+
+      - name: Type check
+        run: uv run --locked pyright
+
+      - name: Check every issue
+        shell: bash
+        run: |
+          status=0
+          for issue in issues/*.md; do
+            echo "== $issue"
+            uv run --locked mailroom check "$issue" || status=1
+          done
+          exit "$status"

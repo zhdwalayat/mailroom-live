@@ -25,6 +25,7 @@ Instructions for AI coding agents working in this repository.
 - `data/` - local subscriber data, ignored by Git
 - `docs/email-rules.md` - the rules an email issue must follow
 - `.github/pull_request_template.md` - what every pull request fills in
+- `.github/workflows/checks.yml` - the checks GitHub runs on every pull request
 - `issues/` - email issues, such as `issue-01.md`
 - `outbox/` - send plans and records, ignored by Git because they hold subscriber addresses
 - `MAILROOM_SUBSCRIBERS_FILE` - environment variable that sets the subscriber file location (default: `data/subscribers.csv`)
@@ -61,6 +62,7 @@ Instructions for AI coding agents working in this repository.
 - Send with a limit on how many at once.
 - Every change goes on a branch and arrives as a pull request.
 - A pull request shows its evidence: fill in `.github/pull_request_template.md` with the real output of the commands.
+- The checks must pass before a merge. `main` is protected: a pull request and the passing `checks` workflow are required.
 - Add dependencies with `uv add <package>`, or `uv add --dev <package>` for development tools.
 - Do not edit `uv.lock` by hand.
 - The checks are now pytest tests in `tests/`. Write one test per behavior and name it for the behavior it checks. Tests that need sample data read `tests/data/subscribers.csv`, which must hold only made-up data.

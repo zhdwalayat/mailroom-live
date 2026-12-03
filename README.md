@@ -329,6 +329,10 @@ Cannot read missing.csv: there is no such file.
 The tests are pytest tests in `tests/`, one for each behavior. They use made-up
 subscriber data, read `issues/issue-01.md` and never read `data/`.
 
+GitHub runs the same checks on every pull request: `uv sync`, the tests, the type
+check and `mailroom check` on every file in `issues/`. `main` accepts changes
+only through a pull request whose checks pass.
+
 Rules for AI coding agents are in [AGENTS.md](AGENTS.md).
 
 ## Project layout
@@ -354,7 +358,8 @@ mailroom-live-sparklett/
 ├── docs/
 │   └── email-rules.md       what an email issue must contain
 ├── .github/
-│   └── pull_request_template.md
+│   ├── pull_request_template.md
+│   └── workflows/checks.yml
 ├── issues/
 │   └── issue-01.md          the first email issue
 ├── outbox/                  send plans and records (not in Git)
