@@ -2,7 +2,9 @@
 
 import asyncio
 import csv
+import io
 import json
+import sys
 from contextlib import suppress
 from datetime import date
 from pathlib import Path
@@ -698,3 +700,153 @@ def test_report_shows_no_failures_after_a_good_send(
     report_after_a_full_send: str,
 ) -> None:
     assert "No failures." in report_after_a_full_send.splitlines()
+
+
+# The guard for a Claude Code hook. The first three cases and their answers were
+# chosen by the project owner; the others follow from what was asked for.
+
+
+def guard(monkeypatch: pytest.MonkeyPatch, call: object) -> None:
+    """Run "guard" with the tool call as JSON on standard input."""
+    data = io.BytesIO(json.dumps(call).encode("utf-8"))
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(data, encoding="utf-8"))
+    cli.main(["guard"])
+
+
+def refused(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    call: object,
+) -> str:
+    """Return what "guard" writes to standard error when it exits with 2."""
+    with pytest.raises(SystemExit) as stopped:
+        guard(monkeypatch, call)
+    assert stopped.value.code == 2
+    return capsys.readouterr().err
+
+
+def email_call(tool: str = "send-email", **email: object) -> dict[str, object]:
+    """A call of a sending tool, to delivered@resend.dev unless told otherwise."""
+    return {"tool_name": tool, "tool_input": {"to": "delivered@resend.dev", **email}}
+
+
+def test_guard_blocks_a_recipient_at_gmail_with_a_reason(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    reason = refused(monkeypatch, capsys, email_call(to=["sara.ali@gmail.com"]))
+
+    assert "sara.ali@gmail.com" in reason
+
+
+def test_guard_allows_delivered_at_resend_dev(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    guard(monkeypatch, email_call(to=["delivered@resend.dev"]))
+
+    assert capsys.readouterr().err == ""
+
+
+def test_guard_allows_another_tool(monkeypatch: pytest.MonkeyPatch) -> None:
+    guard(monkeypatch, {"tool_name": "Bash", "tool_input": {"command": "dir"}})
+
+
+@pytest.mark.parametrize("field", ["cc", "bcc"])
+def test_guard_checks_copy_addresses(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    field: str,
+) -> None:
+    call = email_call("send-email", **{field: ["sara.ali@gmail.com"]})
+
+    assert field in refused(monkeypatch, capsys, call)
+
+
+def test_guard_checks_every_email_of_a_batch(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    emails = [{"to": ["delivered@resend.dev"]}, {"to": ["sara.ali@gmail.com"]}]
+    call = {"tool_name": "send-batch-emails", "tool_input": {"emails": emails}}
+
+    assert "sara.ali@gmail.com" in refused(monkeypatch, capsys, call)
+
+
+def test_guard_knows_a_tool_named_with_its_server(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    call = email_call("mcp__resend__send-email", to=["sara.ali@gmail.com"])
+
+    assert "sara.ali@gmail.com" in refused(monkeypatch, capsys, call)
+
+
+def test_guard_blocks_a_sending_call_it_cannot_read(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    call: dict[str, object] = {"tool_name": "send-email", "tool_input": {}}
+
+    assert "Blocked send-email" in refused(monkeypatch, capsys, call)
+
+
+# The --subscribers option, for every command that reads the subscriber list.
+
+
+@pytest.fixture
+def setting_names_no_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Point the environment at a file that is not there."""
+    monkeypatch.setenv(FILE_SETTING, str(tmp_path / "missing.csv"))
+
+
+@pytest.mark.usefixtures("setting_names_no_file")
+def test_cli_without_command_reads_the_given_subscriber_file(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    cli.main(["--subscribers", str(DATA_FILE)])
+
+    assert capsys.readouterr().out.startswith("Checked 24 subscribers.")
+
+
+@pytest.mark.usefixtures("setting_names_no_file")
+def test_subscribers_command_reads_the_given_subscriber_file(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    arguments = ["subscribers", "--since-days", "30", "--run-date", "2026-11-20"]
+
+    cli.main([*arguments, "--subscribers", str(DATA_FILE)])
+
+    assert capsys.readouterr().out.startswith("7 subscribers joined")
+
+
+@pytest.mark.usefixtures("setting_names_no_file")
+def test_send_reads_the_given_subscriber_file(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    arguments = ["send", str(FIRST_ISSUE), "--run-date", "2026-12-07", "--dry-run"]
+
+    cli.main([*arguments, "--subscribers", str(DATA_FILE)])
+
+    assert "wrote 24 entries" in capsys.readouterr().out
+
+
+def test_report_reads_the_given_subscriber_file(
+    report_after_a_full_send: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv(FILE_SETTING, str(tmp_path / "missing.csv"))
+
+    cli.main(["report", "--subscribers", str(DATA_FILE)])
+
+    assert "- gift-buyers: 8" in capsys.readouterr().out.splitlines()
+
+
+def test_cli_refuses_subscribers_for_a_command_that_reads_none(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["--subscribers", str(DATA_FILE), "check", str(FIRST_ISSUE)])
+
+    assert stopped.value.code == 2
+    assert "does not read subscribers" in capsys.readouterr().err

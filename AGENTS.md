@@ -15,6 +15,7 @@ Instructions for AI coding agents working in this repository.
   - `subscribers.py` - the `Subscriber` Pydantic model, the subscriber list and dates
   - `issue.py` - the `Issue` class: an email issue and its parts
   - `checks.py` - the email rules
+  - `guard.py` - decides whether a Claude Code tool call may send its email
   - `plan.py` - builds the send plan
   - `report.py` - the record of a send and the report on it
   - `sender.py` - talks to the practice email server
@@ -44,6 +45,8 @@ Instructions for AI coding agents working in this repository.
 | Plan a send without sending | `uv run mailroom send <issue file> --dry-run --run-date YYYY-MM-DD` |
 | Send the plan to the practice server | `uv run mailroom send <issue file> --run-date YYYY-MM-DD --at-once 5` |
 | Report on the last send | `uv run mailroom report` |
+| Use another subscriber file | `uv run mailroom report --subscribers <file>` |
+| Guard a Claude Code tool call | `uv run mailroom guard` (reads JSON from standard input) |
 | Send one practice email | `uv run mailroom send-one <issue file> --to delivered@resend.dev` |
 | Type check | `uv run pyright` |
 | Run tests | `uv run pytest` |

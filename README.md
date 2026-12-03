@@ -65,8 +65,16 @@ Checked 24 subscribers. No problems found.
 
 The program looks for the file in this order:
 
-1. The path in the `MAILROOM_SUBSCRIBERS_FILE` environment variable.
-2. Otherwise, `data/subscribers.csv` inside the folder you run the program from.
+1. The path given with `--subscribers <file>`.
+2. The path in the `MAILROOM_SUBSCRIBERS_FILE` environment variable.
+3. Otherwise, `data/subscribers.csv` inside the folder you run the program from.
+
+`--subscribers` works with every command that reads the list: `mailroom` alone,
+`subscribers`, `send` and `report`. For example:
+
+```powershell
+uv run mailroom report --subscribers tests/data/subscribers.csv
+```
 
 For real subscriber data, keep the file **outside the project folder** and set
 the variable to its location:
@@ -211,6 +219,39 @@ Two guards cannot be switched off: the address must be on this computer
 (`localhost`, `127.0.0.1` or `::1`), and the recipient must be at
 `@example.com` or `@resend.dev`.
 
+## Guard a Claude Code tool call
+
+`mailroom guard` is meant to run as a Claude Code **hook**: a command that
+Claude Code runs before it uses a tool. It reads the tool call as JSON from
+standard input. For the tools `send-email` and `send-batch-emails`, also when
+named `mcp__<server>__send-email`, it checks every `to`, `cc` and `bcc` address:
+each must be one plain address at `@example.com` or `@resend.dev`.
+
+| What happens | Exit code |
+|---|---|
+| Every address is allowed, or it is another tool | 0 |
+| An address is not allowed: the reason goes to standard error | 2 |
+| A sending call, or the input itself, cannot be read | 2 |
+
+Exit code 2 is what makes Claude Code block the call. The hook is not switched on
+in this project. To use it, add this to `.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": ".*send-(email|batch-emails)",
+        "hooks": [{ "type": "command", "command": "uv run mailroom guard" }]
+      }
+    ]
+  }
+}
+```
+
+If the command cannot start at all, for example because `uv` is not found, it
+does not exit with 2 and Claude Code lets the call through.
+
 ## Check new sign-ups
 
 ```powershell
@@ -346,6 +387,7 @@ mailroom-live-sparklett/
 │   ├── subscribers.py       the Subscriber model, the list and dates
 │   ├── issue.py             the Issue object and its parts
 │   ├── checks.py            the email rules
+│   ├── guard.py             checks a tool call before it sends
 │   ├── plan.py              builds the send plan
 │   ├── report.py            the record of a send and the report
 │   ├── sender.py            talks to the practice email server

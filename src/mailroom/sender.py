@@ -88,6 +88,12 @@ class Answer:
         return str(self.fields.get("message") or "no message given").rstrip(".")
 
 
+def recipient_allowed(recipient: str) -> bool:
+    """Our recipient rule: one plain address at an allowed domain."""
+    allowed = recipient.lower().endswith(ALLOWED_RECIPIENT_DOMAINS)
+    return allowed and bool(EMAIL_PATTERN.fullmatch(recipient))
+
+
 def refuse_unsafe(server: Server, recipient: str) -> None:
     """Raise RefusedError unless the address is local and the recipient allowed."""
     try:
@@ -97,8 +103,7 @@ def refuse_unsafe(server: Server, recipient: str) -> None:
         address = httpx.URL("")
     if address.scheme not in ("http", "https") or address.host not in LOCAL_HOSTS:
         raise RefusedError(f"Refusing to send: {URL_SETTING} is not a localhost address.")
-    allowed = recipient.lower().endswith(ALLOWED_RECIPIENT_DOMAINS)
-    if not allowed or not EMAIL_PATTERN.fullmatch(recipient):
+    if not recipient_allowed(recipient):
         domains = " or ".join(ALLOWED_RECIPIENT_DOMAINS)
         raise RefusedError(f"Refusing to send: the recipient must be at {domains}.")
 
