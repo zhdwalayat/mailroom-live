@@ -38,9 +38,14 @@ class NotRunningError(ServerError):
 class SendStoppedError(ServerError):
     """Sending a plan had to stop before every email was answered."""
 
-    def __init__(self, sentence: str, accepted: int) -> None:
+    def __init__(self, sentence: str, answers: "list[Answer | None]") -> None:
         super().__init__(sentence)
-        self.accepted = accepted  # how many had been accepted before the stop
+        self.answers = answers  # one per entry; None where no answer came
+
+    @property
+    def accepted(self) -> int:
+        """How many emails had been accepted before the stop."""
+        return sum(bool(answer and answer.email_id) for answer in self.answers)
 
 
 @dataclass(frozen=True)
@@ -167,8 +172,8 @@ def send_in_turn(
         try:
             answers.append(post_email(client, entry.to, entry.subject, entry.text))
         except ServerError as error:
-            accepted = sum(answer.email_id is not None for answer in answers)
-            raise SendStoppedError(str(error), accepted) from None
+            unanswered = [None] * (len(entries) - len(answers))
+            raise SendStoppedError(str(error), [*answers, *unanswered]) from None
     return answers
 
 
@@ -211,6 +216,5 @@ async def send_at_once(
             for position, entry in enumerate(entries):
                 group.create_task(send(position, entry))
     except* ServerError as errors:
-        accepted = sum(bool(answer and answer.email_id) for answer in answers)
-        raise SendStoppedError(str(errors.exceptions[0]), accepted) from None
+        raise SendStoppedError(str(errors.exceptions[0]), answers) from None
     return [answer for answer in answers if answer is not None]

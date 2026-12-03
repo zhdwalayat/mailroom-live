@@ -636,8 +636,9 @@ class SlowServer:
 
 
 @pytest.fixture
-def slow_server(monkeypatch: pytest.MonkeyPatch) -> SlowServer:
+def slow_server(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SlowServer:
     """Send the first issue to a slow fake server, at most five at a time."""
+    monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("RESEND_API_URL", raising=False)
     monkeypatch.delenv("RESEND_API_KEY", raising=False)
     server = SlowServer()
@@ -664,3 +665,36 @@ def test_send_at_once_keeps_the_results_in_plan_order(
 def test_send_at_once_never_runs_more_than_five(slow_server: SlowServer) -> None:
     assert len(slow_server.finished) == 24
     assert slow_server.most <= 5
+
+
+# The report on what a send did. The case was chosen by the project owner.
+
+
+@pytest.fixture
+def report_after_a_full_send(
+    server: PracticeServer,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> str:
+    """Send to all 24 sample subscribers, then return what "report" prints."""
+    monkeypatch.chdir(tmp_path)
+    arguments = ["send", str(FIRST_ISSUE), "--run-date", "2026-12-07"]
+    cli.main(arguments, httpx.MockTransport(server.answer))
+    capsys.readouterr()  # keep only what the report prints
+    cli.main(["report"])
+    return capsys.readouterr().out
+
+
+def test_report_counts_8_emails_in_each_group(report_after_a_full_send: str) -> None:
+    lines = report_after_a_full_send.splitlines()
+
+    assert "- daily-drinkers: 8" in lines
+    assert "- gift-buyers: 8" in lines
+    assert "- tea-curious: 8" in lines
+
+
+def test_report_shows_no_failures_after_a_good_send(
+    report_after_a_full_send: str,
+) -> None:
+    assert "No failures." in report_after_a_full_send.splitlines()

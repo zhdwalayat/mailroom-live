@@ -16,10 +16,18 @@ from pathlib import Path
 from typing import NoReturn
 
 import httpx
+from pydantic import ValidationError
 
 from mailroom.checks import check_issue
 from mailroom.issue import Issue
-from mailroom.plan import Plan, UnfilledPlaceholderError, build_plan, fill_for
+from mailroom.plan import (
+    Entry,
+    Plan,
+    UnfilledPlaceholderError,
+    build_plan,
+    fill_for,
+)
+from mailroom.report import build_report, from_json, record_of, to_json
 from mailroom.sender import (
     Answer,
     RefusedError,
@@ -75,6 +83,7 @@ def _stop_for_columns(path: Path, missing: str) -> NoReturn:
 
 
 PLAN_FILE = Path("outbox") / "plan.json"
+SENT_FILE = Path("outbox") / "sent.json"
 # A single practice email is not addressed to anyone on the list.
 PRACTICE_FIRST_NAME = "there"
 
@@ -161,6 +170,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     subscribers.add_argument("--since-days", type=_day_count, required=True)
     commands.add_parser("next-send", parents=[shared], help="show the next send date")
+    commands.add_parser("report", help="report on the last send")
     check = commands.add_parser("check", help="check an issue against the email rules")
     check.add_argument("issue_file", type=Path)
     importing = commands.add_parser(
@@ -317,6 +327,41 @@ async def _send_together(
         return await send_at_once(client, plan.entries, latency, limit)
 
 
+def _save(path: Path, text: str) -> None:
+    """Write a file in outbox, or stop if it cannot be saved."""
+    try:
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    except OSError as error:
+        _stop(f"Cannot write {path}: {error.strerror or 'it cannot be saved'}.")
+
+
+def _save_record(entries: list[Entry], answers: Sequence[Answer | None]) -> None:
+    """Write what happened to each email of the plan."""
+    _save(SENT_FILE, to_json(record_of(entries, answers)))
+
+
+def _send_report() -> None:
+    """Print how many emails each group got in the last send, and any failures."""
+    text = _read_text(SENT_FILE)
+    try:
+        record = from_json(text)
+    except ValidationError:
+        _stop(f"Cannot use {SENT_FILE}: it is not a record of a send.")
+    report_ = build_report(record, read_checked_subscribers(date.today()))
+
+    print("Accepted by the server, by group:")
+    for group, count in report_.by_group.items():
+        print(f"- {group}: {count}")
+    if not report_.failures:
+        print("No failures.")
+        return
+    print(f"Failures: {len(report_.failures)}")
+    for failure in report_.failures:
+        print(f"- email {failure.number} ({failure.group}): {failure.status}")
+    sys.exit(1)
+
+
 def _send_plan(
     path: Path,
     run_date: date,
@@ -335,6 +380,9 @@ def _send_plan(
     except RefusedError as error:
         _stop(str(error))
 
+    # Written before the first email, so a send that is cut short leaves no
+    # older record behind, and an unwritable outbox stops it before anything goes.
+    _save_record(plan.entries, [None] * len(plan.entries))
     started = time.perf_counter()
     try:
         if limit is None:
@@ -344,10 +392,12 @@ def _send_plan(
             sending = _send_together(server, plan, latency, limit, async_transport)
             answers = asyncio.run(sending)
     except SendStoppedError as error:
+        _save_record(plan.entries, error.answers)
         total = len(plan.entries)
         reason = str(error).rstrip(".")
         _stop(f"{reason} (accepted before this: {error.accepted} of {total}).")
     seconds = time.perf_counter() - started
+    _save_record(plan.entries, answers)
 
     for number, answer in enumerate(answers, start=1):
         if answer.email_id:
@@ -365,11 +415,7 @@ def _send_plan(
 def _plan_send(path: Path, run_date: date) -> None:
     """Check the issue and the list, then write the plan. Nothing is sent."""
     plan = _checked_plan(path, run_date)
-    try:
-        PLAN_FILE.parent.mkdir(exist_ok=True)
-        PLAN_FILE.write_text(plan.to_json(), encoding="utf-8")
-    except OSError as error:
-        _stop(f"Cannot write {PLAN_FILE}: {error.strerror or 'it cannot be saved'}.")
+    _save(PLAN_FILE, plan.to_json())
     count = len(plan.entries)
     print(f"Dry run: wrote {count} entries to {PLAN_FILE.as_posix()}. Nothing sent.")
 
@@ -389,6 +435,9 @@ def main(
         return
     if arguments.command == "check":
         _check_issue_file(arguments.issue_file)
+        return
+    if arguments.command == "report":
+        _send_report()
         return
     if arguments.command == "send-one":
         _send_one(arguments.issue_file, arguments.to, transport)

@@ -152,6 +152,29 @@ Every recipient must pass the guards below before anything is sent. A refused
 email is not retried. If the server cannot be reached, sending stops and says
 how many had been accepted. Running the command again sends everything again.
 
+## Report on the last send
+
+```powershell
+uv run mailroom report
+```
+
+Every send writes `outbox/sent.json` with each email's `id`, `recipient` and
+`status`. `report` reads it and your subscriber list, and prints how many emails
+the server accepted in each group:
+
+```text
+Accepted by the server, by group:
+- daily-drinkers: 8
+- gift-buyers: 8
+- tea-curious: 8
+No failures.
+```
+
+Failures are listed by their number in the record and their group, and the
+command then exits with 1. "Accepted" means the server took the email, not that
+it reached anyone. `failed: not confirmed` means no answer came back, so the
+email may or may not have gone. A new send replaces the record.
+
 ## Send one practice email
 
 Start the practice email server in its own terminal:
@@ -318,6 +341,7 @@ mailroom-live-sparklett/
 │   ├── issue.py             the Issue object and its parts
 │   ├── checks.py            the email rules
 │   ├── plan.py              builds the send plan
+│   ├── report.py            the record of a send and the report
 │   ├── sender.py            talks to the practice email server
 │   └── commands.py          the command line; the only module that prints
 ├── tests/
@@ -331,7 +355,7 @@ mailroom-live-sparklett/
 │   └── email-rules.md       what an email issue must contain
 ├── issues/
 │   └── issue-01.md          the first email issue
-├── outbox/                  send plans (not in Git)
+├── outbox/                  send plans and records (not in Git)
 ├── pyproject.toml           project, pytest and Pyright settings
 ├── uv.lock                  locked dependency versions
 ├── AGENTS.md                rules for AI coding agents
