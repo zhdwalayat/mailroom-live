@@ -20,6 +20,8 @@ break a rule and still pass.
 - [ ] No expected answer was changed to make a test pass. The project owner
       decides the test cases and their answers: read every changed or deleted
       line in `tests/`.
+- [ ] Behaviors came first: the project owner gave the expected answers, and the
+      tests were shown failing before the code was written.
 - [ ] A new behavior has one test, named for the behavior it checks.
 - [ ] A bad merge was undone with a revert pull request, and the test that would
       have caught it was added afterwards.
@@ -37,6 +39,8 @@ break a rule and still pass.
 - [ ] Each module has one job, and only `commands.py` prints.
 - [ ] `Subscriber` and `Issue` objects are passed around. Raw rows and raw file
       text are checked and turned into objects right after they are read.
+- [ ] The model checks the shape of data, and our own rules check its meaning.
+- [ ] Subject and preview length count what Python's `len()` counts.
 
 ### Types
 
@@ -56,7 +60,7 @@ break a rule and still pass.
 The tests cover the code that exists today. New code can get around them.
 
 - [ ] **Data from outside** goes through the model before any code uses it. A
-      new source of data needs this checked.
+      new source of data needs this checked, JSON read from a file included.
 - [ ] **A user's mistake** is reported with its row, with no traceback. Try the
       new command or option with bad input.
 - [ ] **Sending** works only against localhost, and the key and address come

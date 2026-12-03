@@ -15,3 +15,6 @@ body. Each broken rule below counts as one problem.
 | Footer | The body lacks `{{company_address}}` or `{{unsubscribe_url}}` |
 
 Spaces before and after the subject and the preview are not counted.
+
+Subject and preview length count what Python's `len()` counts: Unicode code
+points, not the characters you see. `👍🏽` shows as one character and counts as 2.
