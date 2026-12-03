@@ -30,6 +30,7 @@ Instructions for AI coding agents working in this repository.
 - `.claude/hooks/` - `send-guard.mjs` asks `mailroom guard` before an email tool; `check-campaign.mjs` runs `mailroom check` on an email written under `campaigns/`. Both use the installed `mailroom` tool
 - `.github/pull_request_template.md` - what every pull request fills in
 - `.github/workflows/checks.yml` - the checks GitHub runs on every pull request
+- `.github/workflows/claude-review.yml` - Claude reviews a pull request against `REVIEW.md`; needs the `CLAUDE_CODE_OAUTH_TOKEN` repository secret
 - `issues/` - email issues, such as `issue-01.md`
 - `outbox/` - send plans and records, ignored by Git because they hold subscriber addresses
 - `MAILROOM_SUBSCRIBERS_FILE` - environment variable that sets the subscriber file location (default: `data/subscribers.csv`)
@@ -73,6 +74,7 @@ Instructions for AI coding agents working in this repository.
 - Every change goes on a branch and arrives as a pull request.
 - A pull request shows its evidence: fill in `.github/pull_request_template.md` with the real output of the commands.
 - The checks must pass before a merge. `main` is protected: a pull request and the passing `checks` workflow are required.
+- Reviewers read `REVIEW.md`.
 - Add dependencies with `uv add <package>`, or `uv add --dev <package>` for development tools.
 - Do not edit `uv.lock` by hand.
 - Undo a bad merge with a revert pull request, then add the test that would have caught it.

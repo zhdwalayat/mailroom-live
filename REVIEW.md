@@ -3,6 +3,9 @@
 What to check in a pull request. The rules come from [AGENTS.md](AGENTS.md); if
 the two ever disagree, AGENTS.md wins.
 
+Reviewers read this file, people and the `claude-review` workflow alike. That
+review is advice: it does not block a merge or replace a person.
+
 ## 1. Only a reviewer can catch these
 
 Tests do not enforce these rules; at most they cover a single case, such as one
