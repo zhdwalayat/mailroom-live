@@ -233,31 +233,25 @@ each must be one plain address at `@example.com` or `@resend.dev`.
 | An address is not allowed: the reason goes to standard error | 2 |
 | A sending call, or the input itself, cannot be read | 2 |
 
-Exit code 2 is what makes Claude Code block the call. The hook is switched on
-for this project in [.claude/settings.json](.claude/settings.json):
+Exit code 2 is what makes Claude Code block the call.
 
-```json
-{
-  "hooks": {
-    "PreToolUse": [
-      {
-        "matcher": ".*send-(email|batch-emails)",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "uv run --project \"$CLAUDE_PROJECT_DIR\" mailroom guard || exit 2"
-          }
-        ]
-      }
-    ]
-  }
-}
+### The project's hooks
+
+[.claude/settings.json](.claude/settings.json) switches on two hooks. Both are
+small Node scripts that run the **installed** `mailroom` command, so install it
+first (Node and a Unix-style shell, such as Git Bash on Windows, are needed too):
+
+```powershell
+uv tool install git+https://github.com/zhdwalayat/mailroom-live-sparklett@v1.1
 ```
 
-`|| exit 2` blocks the call also when the command cannot run properly, for
-example when `uv` is not found. The command is written for a Unix-style shell,
-such as Git Bash on Windows. The hook covers only Claude Code sessions in this
-project, and only tools whose names match.
+| Hook | When it runs | What it does |
+|---|---|---|
+| `.claude/hooks/send-guard.mjs` | Before a tool whose name ends in `send-email` or `send-batch-emails` | Passes the call to `mailroom guard` and uses its answer. If the guard cannot run, the call is blocked. |
+| `.claude/hooks/check-campaign.mjs` | After `Write` or `Edit` of a `.md` file under `campaigns/` | Runs `mailroom check`. Problems go to standard error with exit code 2, so Claude sees them. The file has already been written. |
+
+The installed command stays at the version you installed: a later change to the
+rules reaches the hooks only after you install a newer version.
 
 ## Check new sign-ups
 
@@ -409,7 +403,9 @@ mailroom-live-sparklett/
 ├── data/                    your local data (not in Git)
 ├── docs/
 │   └── email-rules.md       what an email issue must contain
-├── .claude/settings.json    switches on the sending guard
+├── .claude/
+│   ├── settings.json        switches on the two hooks
+│   └── hooks/               send guard and campaign email check
 ├── .github/
 │   ├── pull_request_template.md
 │   └── workflows/checks.yml
