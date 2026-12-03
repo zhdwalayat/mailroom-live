@@ -418,6 +418,21 @@ def test_check_subject_reports_a_missing_subject_line() -> None:
     assert "missing" in problems[0]
 
 
+# Lengths count what Python's len() counts. "👍🏽" is two to len(), a thumb and its
+# skin tone, although it shows as one character.
+
+EMOJI_START = "👍🏽 Thanks for joining"
+
+
+def test_check_subject_counts_an_emoji_with_a_skin_tone_as_two() -> None:
+    subject = EMOJI_START + " Sparkletts home delivery club"
+    issue = f"Subject: {subject}\n\nHi there,\n"
+
+    problems = check_subject(Issue.from_text(issue))
+
+    assert problems == ["Subject is too long: 51 characters, limit 50"]
+
+
 # The whole issue, against docs/email-rules.md. The cases and their answers were
 # chosen by the project owner.
 
@@ -446,6 +461,15 @@ def test_check_issue_reports_a_preview_of_91_characters() -> None:
 
     assert len(problems) == 1
     assert "Preview is too long" in problems[0]
+
+
+def test_check_issue_counts_an_emoji_in_the_preview_as_two() -> None:
+    preview = EMOJI_START + "x" * 70
+    issue = GOOD_ISSUE.replace("Your first bottle arrives on Monday.", preview)
+
+    problems = check_issue(Issue.from_text(issue))
+
+    assert problems == ["Preview is too long: 91 characters, limit 90"]
 
 
 def test_check_issue_reports_a_body_without_first_name() -> None:
