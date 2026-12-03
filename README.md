@@ -115,6 +115,33 @@ The next send is the first Monday of the month after the run date's month. For
 example, the run date 2026-12-01 gives 2027-01-04, not 2026-12-07. This command
 does not read the subscriber file or send email.
 
+## Check new sign-ups
+
+```powershell
+uv run mailroom import tests/data/new-signups.csv
+```
+
+Each row goes through the same rules as the subscriber list and is reported by
+line number. First the `Subscriber` model checks its shape: an email address,
+a known group, a real date and a consent value. Then our own rules apply: the
+address ends in `@example.com` and the join date is not after the run date.
+`--run-date YYYY-MM-DD` sets that date for `import`; without it, it is today.
+
+```text
+Line 2: accepted
+Line 3: rejected: email is empty or not valid
+Line 4: rejected: consent is empty
+Line 5: rejected: unknown group
+Line 6: rejected: joined_on is not a YYYY-MM-DD date
+Line 7: rejected: email is not at @example.com
+Line 8: rejected: joined_on is after today
+Line 9: accepted
+```
+
+The command exits with code 1 if any row is rejected. It only reports: it does
+not add anyone to your subscriber list, and it does not compare the file with
+that list.
+
 ## Check an email issue
 
 ```powershell
@@ -136,7 +163,7 @@ Greeting is missing: no body line starts with "Hi "
 Footer needs both {{company_address}} and {{unsubscribe_url}}
 ```
 
-If the file cannot be read, the command says why and exits with code 1.
+If the file cannot be read, the command says why and exits with code 2.
 
 `OK` means only that the rules passed. It does not mean the email is ready to
 send: placeholders such as `{{offer}}` and example links are accepted. Every
@@ -157,17 +184,19 @@ Ayesha,Khan,ayesha.khan@example.com,tea-curious,2026-09-14,waitlist form
 |---|---|---|
 | `first_name` | First name | Column must exist |
 | `last_name` | Last name | Column must exist |
-| `email` | Email address | Filled, valid-looking and not repeated (capitals ignored) |
-| `group` | Subscriber group | Not empty |
-| `joined_on` | Date joined | A real date written as `YYYY-MM-DD` |
+| `email` | Email address | Filled, valid-looking, ending in `@example.com` and not repeated (capitals ignored) |
+| `group` | Subscriber group | One of `daily-drinkers`, `gift-buyers` or `tea-curious` |
+| `joined_on` | Date joined | A real date written as `YYYY-MM-DD`, not after today |
 | `consent` | How the person agreed to be contacted | Not empty |
 
 Each line must also have the same number of values as the header. Put double
 quotes around a value that contains a comma. Blank lines are skipped.
 
-Groups are taken from the file. Capital letters matter, so `gift-buyers` and
-`Gift-buyers` are counted as separate groups, and so is a misspelled name. Check
-the printed list.
+Group names must be spelled exactly, including capital letters, so
+`Gift-buyers` is reported as an unknown group. Spaces around a name are ignored.
+
+The join date is always compared with today's real date. `--run-date` only
+changes which period `subscribers` counts.
 
 A file with only the header line passes the checks and reports
 `Checked 0 subscribers. No problems found.`
@@ -182,10 +211,14 @@ Found 2 problem(s) in D:\private\subscribers.csv:
 - Line 3: joined_on is not a YYYY-MM-DD date
 ```
 
-If the file cannot be opened:
+Every problem is listed with its line number and field, and the command exits
+with code 1.
+
+Two mistakes stop everything with one sentence and exit code 2: a file that
+cannot be read, and a subscriber file without the right columns.
 
 ```text
-Cannot read missing.csv: [Errno 2] No such file or directory: 'missing.csv'
+Cannot read missing.csv: there is no such file.
 ```
 
 ## Development
@@ -208,14 +241,15 @@ Rules for AI coding agents are in [AGENTS.md](AGENTS.md).
 mailroom-live-sparklett/
 ├── src/mailroom/
 │   ├── __init__.py          entry point for the mailroom command
-│   ├── subscribers.py       the subscriber list and dates
-│   ├── issue.py             finds the parts of an email issue
+│   ├── subscribers.py       the Subscriber model, the list and dates
+│   ├── issue.py             the Issue object and its parts
 │   ├── checks.py            the email rules
 │   └── commands.py          the command line; the only module that prints
 ├── tests/
 │   ├── test_cli.py          tests for the command line
 │   ├── test_mailroom.py     tests for the logic
 │   └── data/
+│       ├── new-signups.csv  made-up rows with mistakes
 │       └── subscribers.csv  made-up sample data
 ├── data/                    your local data (not in Git)
 ├── docs/
@@ -233,10 +267,8 @@ mailroom-live-sparklett/
 - Never commit real subscriber data. This repository is public.
 - Git ignores the `data/` folder at the top of the project. It does not protect
   real data saved elsewhere inside the project.
-- The program's check results show line numbers and group names, not subscriber
-  names or email addresses. Group names are printed exactly as written (apart
-  from surrounding spaces), so check that the `group` column holds no personal
-  details before sharing the output.
+- The program's check results show line numbers and the known group names, not
+  subscriber names or email addresses.
 - Use only made-up data in tests, code, commit messages and issues.
 
 ## Limitations

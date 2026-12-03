@@ -5,49 +5,83 @@ The other modules receive the run date from here.
 """
 
 import argparse
+import csv
 import sys
 from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
+from typing import NoReturn
 
 from mailroom.checks import check_issue
+from mailroom.issue import Issue
 from mailroom.subscribers import (
+    Subscriber,
+    WrongColumnsError,
+    check_rows,
     count_emails,
-    find_problems,
     group_subscribers,
     is_date,
+    missing_columns,
     next_send_date,
     read_file,
+    read_subscribers,
     recent_subscribers,
     subscribers_file,
 )
 
 
-def read_checked_file() -> str:
-    """Return the subscriber file text after checking it.
+def _stop(sentence: str) -> NoReturn:
+    """Stop everything: print one sentence to the error output and exit with 2."""
+    print(sentence, file=sys.stderr)
+    sys.exit(2)
 
-    If the file cannot be read or has mistakes, report that and stop.
+
+def _read_text(path: Path) -> str:
+    """Return a file's text, or stop if it cannot be read."""
+    try:
+        return read_file(path)
+    except FileNotFoundError:
+        _stop(f"Cannot read {path}: there is no such file.")
+    except UnicodeDecodeError:
+        _stop(f"Cannot read {path}: it is not UTF-8 text.")
+    except OSError as error:
+        _stop(f"Cannot read {path}: {error.strerror or 'it cannot be opened'}.")
+
+
+def _stop_for_columns(path: Path, missing: str) -> NoReturn:
+    """Stop because the header of a subscriber file lacks columns."""
+    columns = missing.removeprefix("Missing columns: ")
+    _stop(f"Cannot use {path} because it lacks these columns: {columns}.")
+
+
+def read_checked_subscribers(today: date) -> list[Subscriber]:
+    """Return the subscribers in the file if every row is good.
+
+    Otherwise print every problem and exit with 1. A file that cannot be read,
+    or has the wrong columns, stops everything with exit code 2.
     """
     path = subscribers_file()
+    text = _read_text(path)
     try:
-        text = read_file(path)
-    except (OSError, UnicodeDecodeError) as error:
-        sys.exit(f"Cannot read {path}: {error}")
+        result = read_subscribers(text, today)
+    except WrongColumnsError as error:
+        _stop_for_columns(path, str(error))
+    except csv.Error:
+        _stop(f"Cannot read {path}: it is not a readable CSV file.")
 
-    problems = find_problems(text)
-    if problems:
-        print(f"Found {len(problems)} problem(s) in {path}:")
-        for problem in problems:
+    if result.problems:
+        print(f"Found {len(result.problems)} problem(s) in {path}:")
+        for problem in result.problems:
             print(f"- {problem}")
         sys.exit(1)
-    return text
+    return result.subscribers
 
 
 def report() -> None:
     """Read the subscriber file, check it and print the size of each group."""
-    text = read_checked_file()
-    print(f"Checked {count_emails(text)} subscribers. No problems found.")
-    for group, members in group_subscribers(text).items():
+    subscribers = read_checked_subscribers(date.today())
+    print(f"Checked {count_emails(subscribers)} subscribers. No problems found.")
+    for group, members in group_subscribers(subscribers).items():
         print(f"- {group}: {len(members)}")
 
 
@@ -86,22 +120,54 @@ def _parser() -> argparse.ArgumentParser:
     commands.add_parser("next-send", parents=[shared], help="show the next send date")
     check = commands.add_parser("check", help="check an issue against the email rules")
     check.add_argument("issue_file", type=Path)
+    importing = commands.add_parser(
+        "import", parents=[shared], help="say which rows of a sign-up file are accepted"
+    )
+    importing.add_argument("signup_file", type=Path)
     return parser
 
 
 def _check_issue_file(path: Path) -> None:
     """Print every problem in an issue file and exit with 1, or print OK."""
-    try:
-        text = read_file(path)
-    except (OSError, UnicodeDecodeError) as error:
-        sys.exit(f"Cannot read {path}: {error}")
-
-    problems = check_issue(text)
+    problems = check_issue(Issue.from_text(_read_text(path)))
     for problem in problems:
         print(problem)
     if problems:
         sys.exit(1)
     print("OK")
+
+
+def _import_file(path: Path, run_date: date) -> None:
+    """Print whether each row is accepted or rejected, and why.
+
+    Nothing is added to the subscriber list. Exit with 1 if a row is rejected.
+    """
+    text = _read_text(path)
+    try:
+        missing = missing_columns(text)
+        if missing:
+            _stop_for_columns(path, missing)
+        rows = check_rows(text, run_date)
+    except csv.Error:
+        _stop(f"Cannot read {path}: it is not a readable CSV file.")
+
+    for row in rows:
+        if row.subscriber:
+            print(f"Line {row.line}: accepted")
+        else:
+            reasons = "; ".join(problem.message for problem in row.problems)
+            print(f"Line {row.line}: rejected: {reasons}")
+    if any(row.problems for row in rows):
+        sys.exit(1)
+
+
+def _print_next_send(run_date: date) -> None:
+    """Print the next send date, or stop if the calendar has no later one."""
+    try:
+        send_date = next_send_date(run_date)
+    except OverflowError:
+        _stop(f"There is no later send date after the run date {run_date}.")
+    print(f"Next send: {send_date}")
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -113,13 +179,17 @@ def main(argv: Sequence[str] | None = None) -> None:
     if arguments.command == "check":
         _check_issue_file(arguments.issue_file)
         return
+    if arguments.command == "import":
+        _import_file(arguments.signup_file, arguments.run_date or date.today())
+        return
 
     run_date: date = arguments.run_date or date.today()
     if arguments.command == "next-send":
-        print(f"Next send: {next_send_date(run_date)}")
+        _print_next_send(run_date)
         return
 
     days: int = arguments.since_days
-    text = read_checked_file()
-    count = len(recent_subscribers(text, run_date, days))
+    # The file is checked against the real date, even for an earlier run date.
+    subscribers = read_checked_subscribers(date.today())
+    count = len(recent_subscribers(subscribers, run_date, days))
     print(f"{count} subscribers joined in the last {days} days (run date {run_date}).")

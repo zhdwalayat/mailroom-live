@@ -12,8 +12,8 @@ Instructions for AI coding agents working in this repository.
 ## Layout
 
 - `src/mailroom/` - package source code, one module per job:
-  - `subscribers.py` - the subscriber list and dates
-  - `issue.py` - finds the parts of an email issue
+  - `subscribers.py` - the `Subscriber` Pydantic model, the subscriber list and dates
+  - `issue.py` - the `Issue` class: an email issue and its parts
   - `checks.py` - the email rules
   - `commands.py` - the command line
 - `tests/` - pytest tests: `test_mailroom.py` for the logic, `test_cli.py` for the command line
@@ -32,6 +32,7 @@ Instructions for AI coding agents working in this repository.
 | Install dependencies | `uv sync` |
 | Run the program | `uv run mailroom` |
 | Check an email issue | `uv run mailroom check <issue file>` |
+| Check a sign-up file | `uv run mailroom import <file>` |
 | Type check | `uv run pyright` |
 | Run tests | `uv run pytest` |
 
@@ -42,6 +43,9 @@ Instructions for AI coding agents working in this repository.
 - Every function has type hints, and pyright must be clean. Fix the call, not the hint.
 - Never read today's date inside the logic. Pass the run date in. Only the command line (`commands.py`) may read today's date.
 - One module per job. Only the commands module prints.
+- Pass `Subscriber` and `Issue` objects around, never raw rows or raw text. Raw file text is only checked and turned into objects right after it is read.
+- Data from outside goes through the model before any code uses it.
+- Report every problem with its row. No traceback for a user's mistake.
 - Add dependencies with `uv add <package>`, or `uv add --dev <package>` for development tools.
 - Do not edit `uv.lock` by hand.
 - The checks are now pytest tests in `tests/`. Write one test per behavior and name it for the behavior it checks. Tests that need sample data read `tests/data/subscribers.csv`, which must hold only made-up data.
@@ -53,5 +57,5 @@ Instructions for AI coding agents working in this repository.
 ## How I learn
 
 - My reference book: <https://agentfactory.panaversity.org/>
-- I have completed up to 14.2 of that book.
+- I have completed up to 14.6 of that book.
 - Explain in simple words, define any new term, and give one short example.
