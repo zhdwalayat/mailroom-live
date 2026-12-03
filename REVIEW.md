@@ -62,8 +62,11 @@ The tests cover the code that exists today. New code can get around them.
 - [ ] **Sending** works only against localhost, and the key and address come
       from the environment. `post_email` has no guard of its own, so every new
       path that sends must call `refuse_unsafe` first.
-- [ ] **Each status** from the server is handled on purpose, and a 4xx is never
-      retried. The no-retry test covers `send-one` with a 422, not every path.
+- [ ] **Each status** from the server is handled on purpose, and a 4xx other
+      than 429 is never retried. The no-retry tests cover `send-one`, not every
+      path.
+- [ ] **Retries and keys:** only what can succeed later is retried, and every
+      send has an idempotency key. A new way of sending needs both checked.
 - [ ] **Sending many emails** has a limit on how many go at once. The test
       covers `send --at-once`, not a new way of sending.
 

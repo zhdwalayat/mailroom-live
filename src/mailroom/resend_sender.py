@@ -6,10 +6,19 @@ Nothing here prints.
 import resend
 from resend.exceptions import ResendError
 
-from mailroom.sender import SENDER, Answer, Server, ServerError, refuse_unsafe
+from mailroom.sender import (
+    SENDER,
+    Answer,
+    Server,
+    ServerError,
+    idempotency_key,
+    refuse_unsafe,
+)
 
 
-def post_email_with_resend(server: Server, to: str, subject: str, text: str) -> Answer:
+def post_email_with_resend(
+    server: Server, to: str, subject: str, text: str, issue_name: str
+) -> Answer:
     """Ask the server to send one email, using the resend package.
 
     The same guards apply as for sender.post_email. Nothing is retried.
@@ -26,7 +35,8 @@ def post_email_with_resend(server: Server, to: str, subject: str, text: str) -> 
         "text": text,
     }
     try:
-        sent = resend.Emails.send(email)
+        key = idempotency_key(issue_name, to)
+        sent = resend.Emails.send(email, {"idempotency_key": key})
     except ResendError as error:
         # The package reports a failed connection as an error of this type.
         if error.error_type == "HttpClientError":

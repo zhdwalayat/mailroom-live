@@ -36,6 +36,7 @@ from mailroom.sender import (
     Server,
     ServerError,
     get_email,
+    idempotency_key,
     open_async_client,
     open_client,
     post_email,
@@ -319,7 +320,8 @@ def _send_one(path: Path, to: str, transport: httpx.BaseTransport | None) -> Non
 
     try:
         with open_client(server, transport) as client:
-            sent = post_email(client, to, subject, text)
+            key = idempotency_key(path.stem, to)
+            sent = post_email(client, to, subject, text, key)
             email_id = _require_accepted_email(sent)
             print(f"Id: {email_id}")
             _require_found_email(get_email(client, email_id), email_id)
@@ -343,11 +345,12 @@ async def _send_together(
     plan: Plan,
     latency: float,
     limit: int,
+    issue_name: str,
     transport: httpx.AsyncBaseTransport | None,
 ) -> list[Answer]:
     """Send the plan with asyncio, at most limit at a time."""
     async with open_async_client(server, transport) as client:
-        return await send_at_once(client, plan.entries, latency, limit)
+        return await send_at_once(client, plan.entries, latency, limit, issue_name)
 
 
 def _save(path: Path, text: str) -> None:
@@ -412,9 +415,11 @@ def _send_plan(
     try:
         if limit is None:
             with open_client(server, transport) as client:
-                answers = send_in_turn(client, plan.entries, latency)
+                answers = send_in_turn(client, plan.entries, latency, path.stem)
         else:
-            sending = _send_together(server, plan, latency, limit, async_transport)
+            sending = _send_together(
+                server, plan, latency, limit, path.stem, async_transport
+            )
             answers = asyncio.run(sending)
     except SendStoppedError as error:
         _save_record(plan.entries, error.answers)

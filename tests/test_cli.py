@@ -5,6 +5,7 @@ import csv
 import io
 import json
 import sys
+import time
 from contextlib import suppress
 from datetime import date
 from pathlib import Path
@@ -850,3 +851,153 @@ def test_cli_refuses_subscribers_for_a_command_that_reads_none(
 
     assert stopped.value.code == 2
     assert "does not read subscribers" in capsys.readouterr().err
+
+
+# Retries and idempotency keys. The cases follow step 18 of the lab: retry only
+# no connection, a timeout, a 429 or a 5xx, at most three tries, growing waits.
+
+Failure = int | type[httpx.TransportError]
+
+
+class FlakyServer(PracticeServer):
+    """Fail the first sends in the given ways, then answer like the server."""
+
+    def __init__(self, *failures: Failure) -> None:
+        super().__init__()
+        self.failures = list(failures)
+
+    def answer(self, request: httpx.Request) -> httpx.Response:
+        if request.method != "POST" or not self.failures:
+            return super().answer(request)
+        self.requests.append(request)
+        failure = self.failures.pop(0)
+        if isinstance(failure, int):
+            return httpx.Response(failure, json={"message": "refused"})
+        raise failure("no answer", request=request)
+
+
+def posts(server: PracticeServer) -> list[httpx.Request]:
+    """The requests that asked the server to send an email."""
+    return [request for request in server.requests if request.method == "POST"]
+
+
+def keys(server: PracticeServer) -> list[str]:
+    """The idempotency key of each send, in the order the server got them."""
+    return [request.headers["Idempotency-Key"] for request in posts(server)]
+
+
+@pytest.fixture
+def waits(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Record the waits instead of waiting."""
+    recorded: list[float] = []
+    monkeypatch.setattr(time, "sleep", recorded.append)
+    return recorded
+
+
+def send_whole_plan(server: PracticeServer, *options: str) -> None:
+    arguments = ["send", str(FIRST_ISSUE), "--run-date", "2026-12-07", *options]
+    transport = httpx.MockTransport(server.answer)
+    cli.main(arguments, transport, async_transport=transport)
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [429, 500, 503, httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout],
+)
+@pytest.mark.usefixtures("server", "waits")
+def test_send_one_retries_what_can_succeed_later(failure: Failure) -> None:
+    flaky = FlakyServer(failure)
+
+    send_one(flaky)
+
+    assert len(posts(flaky)) == 2
+
+
+@pytest.mark.usefixtures("server", "waits")
+def test_send_one_tries_at_most_three_times() -> None:
+    flaky = FlakyServer(500, 500, 500, 500)
+
+    with pytest.raises(SystemExit):
+        send_one(flaky)
+
+    assert len(posts(flaky)) == 3
+
+
+@pytest.mark.usefixtures("server")
+def test_send_one_waits_longer_before_each_retry(waits: list[float]) -> None:
+    send_one(FlakyServer(500, 500))
+
+    assert len(waits) == 2
+    assert 0 < waits[0] < waits[1]
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 409])
+@pytest.mark.usefixtures("server", "waits")
+def test_send_one_does_not_retry_another_4xx(status: int) -> None:
+    flaky = FlakyServer(status)
+
+    with pytest.raises(SystemExit):
+        send_one(flaky)
+
+    assert len(posts(flaky)) == 1
+
+
+@pytest.mark.usefixtures("server", "waits")
+def test_every_try_of_an_email_has_the_same_idempotency_key() -> None:
+    flaky = FlakyServer(500)
+
+    send_one(flaky)
+
+    first, second = keys(flaky)
+    assert first == second != ""
+
+
+def test_the_same_issue_and_recipient_get_the_same_key(
+    server: PracticeServer,
+) -> None:
+    send_one(server)
+    send_one(server)
+
+    first, second = keys(server)
+    assert first == second
+
+
+def test_another_issue_gets_another_key(
+    server: PracticeServer, tmp_path: Path
+) -> None:
+    other = tmp_path / "issue-02.md"
+    other.write_text(FIRST_ISSUE.read_text(encoding="utf-8"), encoding="utf-8")
+
+    send_one(server)
+    arguments = ["send-one", str(other), "--to", "delivered@resend.dev"]
+    cli.main(arguments, httpx.MockTransport(server.answer))
+
+    first, second = keys(server)
+    assert first != second
+
+
+def test_each_recipient_of_a_send_gets_their_own_key(
+    server: PracticeServer, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+
+    send_whole_plan(server)
+
+    assert len(set(keys(server))) == 24
+
+
+@pytest.mark.parametrize("options", [(), ("--at-once", "5")])
+@pytest.mark.usefixtures("server")
+def test_send_retries_an_email_of_the_plan(
+    options: tuple[str, ...],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    flaky = FlakyServer(500)
+
+    send_whole_plan(flaky, *options)
+
+    assert len(posts(flaky)) == 25
+    assert "Accepted 24 of 24" in capsys.readouterr().out

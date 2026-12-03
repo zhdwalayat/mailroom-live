@@ -1,6 +1,7 @@
 """Sending: talk to the practice email server. Nothing here prints."""
 
 import asyncio
+import hashlib
 import os
 import time
 from dataclasses import dataclass
@@ -17,6 +18,12 @@ DEFAULT_URL = "http://localhost:4000"
 DEFAULT_KEY = "re_practice"
 SENDER = "onboarding@resend.dev"
 START_COMMAND = "npx emulate start --service resend"  # the practice server
+
+# A send that may succeed later is tried again after these waits, in seconds, so
+# an email is tried at most three times.
+RETRY_WAITS = (0.5, 1.0)
+LATER_ERRORS = (httpx.ConnectError, httpx.TimeoutException)
+KEY_HEADER = "Idempotency-Key"
 
 # The two guards: where we may send, and to whom.
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
@@ -142,8 +149,19 @@ def _read(response: httpx.Response) -> Answer:
     return Answer(response.status_code, fields)
 
 
+def can_succeed_later(status_code: int) -> bool:
+    """Whether a refusal may pass: too many requests, or the server's own fault."""
+    return status_code == 429 or 500 <= status_code < 600
+
+
+def idempotency_key(issue_name: str, recipient: str) -> str:
+    """The key of one issue to one recipient: the server sends it only once."""
+    source = f"{issue_name}\n{recipient.lower()}".encode()
+    return f"mailroom-{hashlib.sha256(source).hexdigest()}"
+
+
 def _ask(client: httpx.Client, request: httpx.Request) -> Answer:
-    """Send one request, once, and read the answer. Nothing is retried."""
+    """Send one request, once, and read the answer."""
     try:
         response = client.send(request)
     except httpx.HTTPError as error:
@@ -156,10 +174,39 @@ def _email(to: str, subject: str, text: str) -> dict[str, str]:
     return {"from": SENDER, "to": to, "subject": subject, "text": text}
 
 
-def post_email(client: httpx.Client, to: str, subject: str, text: str) -> Answer:
-    """Ask the server to send one email."""
-    email = _email(to, subject, text)
-    return _ask(client, client.build_request("POST", "/emails", json=email))
+def _send_request(
+    client: httpx.Client | httpx.AsyncClient,
+    to: str,
+    subject: str,
+    text: str,
+    key: str,
+) -> httpx.Request:
+    """Return the request that asks the server to send one email."""
+    return client.build_request(
+        "POST", "/emails", json=_email(to, subject, text), headers={KEY_HEADER: key}
+    )
+
+
+def post_email(
+    client: httpx.Client, to: str, subject: str, text: str, key: str
+) -> Answer:
+    """Ask the server to send one email, trying again only if that can help.
+
+    Every try carries the same key, so the email is sent at most once.
+    """
+    request = _send_request(client, to, subject, text, key)
+    for wait in RETRY_WAITS:
+        try:
+            response = client.send(request)
+        except LATER_ERRORS:
+            pass
+        except httpx.HTTPError as error:
+            raise _failure(client.base_url, error) from None
+        else:
+            if not can_succeed_later(response.status_code):
+                return _read(response)
+        time.sleep(wait)
+    return _ask(client, request)  # the last try: its answer or error stands
 
 
 def get_email(client: httpx.Client, email_id: str) -> Answer:
@@ -168,14 +215,16 @@ def get_email(client: httpx.Client, email_id: str) -> Answer:
 
 
 def send_in_turn(
-    client: httpx.Client, entries: list[Entry], latency: float
+    client: httpx.Client, entries: list[Entry], latency: float, issue_name: str
 ) -> list[Answer]:
     """Send the entries one by one, waiting latency seconds before each request."""
     answers: list[Answer] = []
     for entry in entries:
         time.sleep(latency)
+        key = idempotency_key(issue_name, entry.to)
         try:
-            answers.append(post_email(client, entry.to, entry.subject, entry.text))
+            answer = post_email(client, entry.to, entry.subject, entry.text, key)
+            answers.append(answer)
         except ServerError as error:
             unanswered = [None] * (len(entries) - len(answers))
             raise SendStoppedError(str(error), [*answers, *unanswered]) from None
@@ -195,12 +244,36 @@ def open_async_client(
     )
 
 
+async def _post_at_once(client: httpx.AsyncClient, request: httpx.Request) -> Answer:
+    """Like post_email, without blocking the other sends while it waits."""
+    for wait in RETRY_WAITS:
+        try:
+            response = await client.send(request)
+        except LATER_ERRORS:
+            pass
+        except httpx.HTTPError as error:
+            raise _failure(client.base_url, error) from None
+        else:
+            if not can_succeed_later(response.status_code):
+                return _read(response)
+        await asyncio.sleep(wait)
+    try:
+        return _read(await client.send(request))
+    except httpx.HTTPError as error:
+        raise _failure(client.base_url, error) from None
+
+
 async def send_at_once(
-    client: httpx.AsyncClient, entries: list[Entry], latency: float, limit: int
+    client: httpx.AsyncClient,
+    entries: list[Entry],
+    latency: float,
+    limit: int,
+    issue_name: str,
 ) -> list[Answer]:
     """Send the entries with at most limit in progress, answers in the plan's order.
 
-    Each request waits latency seconds first. Nothing is retried.
+    Each email waits latency seconds first, and keeps its place in the limit
+    while it is tried again.
     """
     answers: list[Answer | None] = [None] * len(entries)
     slots = asyncio.Semaphore(limit)
@@ -208,13 +281,9 @@ async def send_at_once(
     async def send(position: int, entry: Entry) -> None:
         async with slots:
             await asyncio.sleep(latency)
-            email = _email(entry.to, entry.subject, entry.text)
-            request = client.build_request("POST", "/emails", json=email)
-            try:
-                response = await client.send(request)
-            except httpx.HTTPError as error:
-                raise _failure(client.base_url, error) from None
-            answers[position] = _read(response)
+            key = idempotency_key(issue_name, entry.to)
+            request = _send_request(client, entry.to, entry.subject, entry.text, key)
+            answers[position] = await _post_at_once(client, request)
 
     try:
         async with asyncio.TaskGroup() as group:
