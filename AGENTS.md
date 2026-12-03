@@ -39,6 +39,7 @@ Instructions for AI coding agents working in this repository.
 
 - Type checking is `strict`. `uv run pyright` must report 0 errors before work is done.
 - Add type hints to all function parameters and return values.
+- Every function has type hints, and pyright must be clean. Fix the call, not the hint.
 - Never read today's date inside the logic. Pass the run date in. Only the command line (`commands.py`) may read today's date.
 - One module per job. Only the commands module prints.
 - Add dependencies with `uv add <package>`, or `uv add --dev <package>` for development tools.
@@ -52,5 +53,5 @@ Instructions for AI coding agents working in this repository.
 ## How I learn
 
 - My reference book: <https://agentfactory.panaversity.org/>
-- I have completed up to 14.1 of that book.
+- I have completed up to 14.2 of that book.
 - Explain in simple words, define any new term, and give one short example.
