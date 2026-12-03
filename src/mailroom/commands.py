@@ -19,6 +19,7 @@ import httpx
 from pydantic import ValidationError
 
 from mailroom.checks import check_issue
+from mailroom.guard import guard_problems
 from mailroom.issue import Issue
 from mailroom.plan import (
     Entry,
@@ -88,13 +89,16 @@ SENT_FILE = Path("outbox") / "sent.json"
 PRACTICE_FIRST_NAME = "there"
 
 
-def read_checked_subscribers(today: date) -> list[Subscriber]:
+def read_checked_subscribers(
+    today: date, path: Path | None = None
+) -> list[Subscriber]:
     """Return the subscribers in the file if every row is good.
 
+    The file is the one given, or else the one subscribers_file() names.
     Otherwise print every problem and exit with 1. A file that cannot be read,
     or has the wrong columns, stops everything with exit code 2.
     """
-    path = subscribers_file()
+    path = path or subscribers_file()
     text = _read_text(path)
     try:
         result = read_subscribers(text, today)
@@ -111,9 +115,9 @@ def read_checked_subscribers(today: date) -> list[Subscriber]:
     return result.subscribers
 
 
-def report() -> None:
+def report(path: Path | None = None) -> None:
     """Read the subscriber file, check it and print the size of each group."""
-    subscribers = read_checked_subscribers(date.today())
+    subscribers = read_checked_subscribers(date.today(), path)
     print(f"Checked {count_emails(subscribers)} subscribers. No problems found.")
     for group, members in group_subscribers(subscribers).items():
         print(f"- {group}: {len(members)}")
@@ -160,17 +164,31 @@ def _parser() -> argparse.ArgumentParser:
         help="date to treat as today, as YYYY-MM-DD (default: today)",
     )
 
+    listed = argparse.ArgumentParser(add_help=False)
+    listed.add_argument(
+        "--subscribers",
+        type=Path,
+        # Left out here, it keeps a value given before the command's name.
+        default=argparse.SUPPRESS,
+        help="the subscriber file to read",
+    )
+
     parser = argparse.ArgumentParser(
         prog="mailroom-live",
         description="With no command, check the file and count each group.",
     )
+    parser.add_argument(
+        "--subscribers", type=Path, help="the subscriber file to read"
+    )
     commands = parser.add_subparsers(dest="command")
     subscribers = commands.add_parser(
-        "subscribers", parents=[shared], help="count who joined recently"
+        "subscribers", parents=[shared, listed], help="count who joined recently"
     )
     subscribers.add_argument("--since-days", type=_day_count, required=True)
     commands.add_parser("next-send", parents=[shared], help="show the next send date")
-    commands.add_parser("report", help="report on the last send")
+    commands.add_parser(
+        "report", parents=[listed], help="report on the last send"
+    )
     check = commands.add_parser("check", help="check an issue against the email rules")
     check.add_argument("issue_file", type=Path)
     importing = commands.add_parser(
@@ -178,7 +196,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     importing.add_argument("signup_file", type=Path)
     send = commands.add_parser(
-        "send", parents=[shared], help="send an issue to the practice server"
+        "send",
+        parents=[shared, listed],
+        help="send an issue to the practice server",
     )
     send.add_argument("issue_file", type=Path)
     send.add_argument(
@@ -195,6 +215,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     one.add_argument("issue_file", type=Path)
     one.add_argument("--to", required=True, help="the recipient's address")
+    commands.add_parser(
+        "guard", help="check a Claude Code tool call before it sends"
+    )
     return parser
 
 
@@ -304,10 +327,10 @@ def _send_one(path: Path, to: str, transport: httpx.BaseTransport | None) -> Non
         _stop(str(error))
 
 
-def _checked_plan(path: Path, run_date: date) -> Plan:
+def _checked_plan(path: Path, run_date: date, listing: Path | None) -> Plan:
     """Check the issue and the list, then return the plan."""
     issue = _read_checked_issue(path)
-    subscribers = read_checked_subscribers(run_date)
+    subscribers = read_checked_subscribers(run_date, listing)
     try:
         return build_plan(issue, subscribers, run_date)
     except UnfilledPlaceholderError as error:
@@ -341,14 +364,15 @@ def _save_record(entries: list[Entry], answers: Sequence[Answer | None]) -> None
     _save(SENT_FILE, to_json(record_of(entries, answers)))
 
 
-def _send_report() -> None:
+def _send_report(listing: Path | None) -> None:
     """Print how many emails each group got in the last send, and any failures."""
     text = _read_text(SENT_FILE)
     try:
         record = from_json(text)
     except ValidationError:
         _stop(f"Cannot use {SENT_FILE}: it is not a record of a send.")
-    report_ = build_report(record, read_checked_subscribers(date.today()))
+    subscribers = read_checked_subscribers(date.today(), listing)
+    report_ = build_report(record, subscribers)
 
     print("Accepted by the server, by group:")
     for group, count in report_.by_group.items():
@@ -365,6 +389,7 @@ def _send_report() -> None:
 def _send_plan(
     path: Path,
     run_date: date,
+    listing: Path | None,
     latency: float,
     limit: int | None,
     transport: httpx.BaseTransport | None,
@@ -372,7 +397,7 @@ def _send_plan(
 ) -> None:
     """Send the whole plan to the practice server and say how long it took."""
     server = Server.from_environment()
-    plan = _checked_plan(path, run_date)
+    plan = _checked_plan(path, run_date, listing)
     try:
         # Every recipient passes the guards before the first email is sent.
         for entry in plan.entries:
@@ -412,12 +437,31 @@ def _send_plan(
         sys.exit(1)
 
 
-def _plan_send(path: Path, run_date: date) -> None:
+def _plan_send(path: Path, run_date: date, listing: Path | None) -> None:
     """Check the issue and the list, then write the plan. Nothing is sent."""
-    plan = _checked_plan(path, run_date)
+    plan = _checked_plan(path, run_date, listing)
     _save(PLAN_FILE, plan.to_json())
     count = len(plan.entries)
     print(f"Dry run: wrote {count} entries to {PLAN_FILE.as_posix()}. Nothing sent.")
+
+
+def _guard() -> None:
+    """Exit with 2 unless the tool call on standard input may go ahead.
+
+    A hook blocks a call only on exit code 2, so a failure here ends that way too.
+    """
+    try:
+        problems = guard_problems(sys.stdin.buffer.read().decode("utf-8-sig"))
+    except Exception:  # any other exit code would let the call through
+        problems = ["Blocked: the tool call could not be checked."]
+    for problem in problems:
+        print(problem, file=sys.stderr)
+    if problems:
+        sys.exit(2)
+
+
+# The commands that read the subscriber list. None is the bare "mailroom".
+READS_SUBSCRIBERS = (None, "subscribers", "send", "report")
 
 
 def main(
@@ -429,15 +473,22 @@ def main(
 
     Tests pass transports that stand in for the practice server.
     """
-    arguments = _parser().parse_args(argv)
+    parser = _parser()
+    arguments = parser.parse_args(argv)
+    listing: Path | None = arguments.subscribers
+    if listing and arguments.command not in READS_SUBSCRIBERS:
+        parser.error(f"the {arguments.command} command does not read subscribers")
     if arguments.command is None:
-        report()
+        report(listing)
+        return
+    if arguments.command == "guard":
+        _guard()
         return
     if arguments.command == "check":
         _check_issue_file(arguments.issue_file)
         return
     if arguments.command == "report":
-        _send_report()
+        _send_report(listing)
         return
     if arguments.command == "send-one":
         _send_one(arguments.issue_file, arguments.to, transport)
@@ -449,11 +500,12 @@ def main(
     run_date: date = arguments.run_date or date.today()
     if arguments.command == "send":
         if arguments.dry_run:
-            _plan_send(arguments.issue_file, run_date)
+            _plan_send(arguments.issue_file, run_date, listing)
         else:
             _send_plan(
                 arguments.issue_file,
                 run_date,
+                listing,
                 arguments.latency,
                 arguments.at_once,
                 transport,
@@ -466,6 +518,6 @@ def main(
 
     days: int = arguments.since_days
     # The file is checked against the real date, even for an earlier run date.
-    subscribers = read_checked_subscribers(date.today())
+    subscribers = read_checked_subscribers(date.today(), listing)
     count = len(recent_subscribers(subscribers, run_date, days))
     print(f"{count} subscribers joined in the last {days} days (run date {run_date}).")

@@ -756,7 +756,7 @@ def test_guard_checks_copy_addresses(
     capsys: pytest.CaptureFixture[str],
     field: str,
 ) -> None:
-    call = email_call(**{field: ["sara.ali@gmail.com"]})
+    call = email_call("send-email", **{field: ["sara.ali@gmail.com"]})
 
     assert field in refused(monkeypatch, capsys, call)
 
