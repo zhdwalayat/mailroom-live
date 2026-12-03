@@ -14,6 +14,7 @@ from typing import NoReturn
 
 from mailroom.checks import check_issue
 from mailroom.issue import Issue
+from mailroom.plan import UnfilledPlaceholderError, build_plan
 from mailroom.subscribers import (
     Subscriber,
     WrongColumnsError,
@@ -52,6 +53,9 @@ def _stop_for_columns(path: Path, missing: str) -> NoReturn:
     """Stop because the header of a subscriber file lacks columns."""
     columns = missing.removeprefix("Missing columns: ")
     _stop(f"Cannot use {path} because it lacks these columns: {columns}.")
+
+
+PLAN_FILE = Path("outbox") / "plan.json"
 
 
 def read_checked_subscribers(today: date) -> list[Subscriber]:
@@ -124,6 +128,13 @@ def _parser() -> argparse.ArgumentParser:
         "import", parents=[shared], help="say which rows of a sign-up file are accepted"
     )
     importing.add_argument("signup_file", type=Path)
+    send = commands.add_parser(
+        "send", parents=[shared], help="plan a send of an issue (dry run only)"
+    )
+    send.add_argument("issue_file", type=Path)
+    send.add_argument(
+        "--dry-run", action="store_true", help="write the plan without sending"
+    )
     return parser
 
 
@@ -170,6 +181,31 @@ def _print_next_send(run_date: date) -> None:
     print(f"Next send: {send_date}")
 
 
+def _plan_send(path: Path, run_date: date) -> None:
+    """Check the issue and the list, then write the plan. Nothing is sent."""
+    issue = Issue.from_text(_read_text(path))
+    problems = check_issue(issue)
+    if problems:
+        for problem in problems:
+            print(problem)
+        sys.exit(1)
+
+    subscribers = read_checked_subscribers(run_date)
+    try:
+        plan = build_plan(issue, subscribers, run_date)
+    except UnfilledPlaceholderError as error:
+        print(f"No plan written: there is no value for {error}.")
+        sys.exit(1)
+
+    try:
+        PLAN_FILE.parent.mkdir(exist_ok=True)
+        PLAN_FILE.write_text(plan.to_json(), encoding="utf-8")
+    except OSError as error:
+        _stop(f"Cannot write {PLAN_FILE}: {error.strerror or 'it cannot be saved'}.")
+    count = len(plan.entries)
+    print(f"Dry run: wrote {count} entries to {PLAN_FILE.as_posix()}. Nothing sent.")
+
+
 def main(argv: Sequence[str] | None = None) -> None:
     """Run the command given on the command line."""
     arguments = _parser().parse_args(argv)
@@ -184,6 +220,11 @@ def main(argv: Sequence[str] | None = None) -> None:
         return
 
     run_date: date = arguments.run_date or date.today()
+    if arguments.command == "send":
+        if not arguments.dry_run:
+            _stop("Real sending is not built yet, so add --dry-run.")
+        _plan_send(arguments.issue_file, run_date)
+        return
     if arguments.command == "next-send":
         _print_next_send(run_date)
         return

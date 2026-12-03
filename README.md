@@ -115,6 +115,23 @@ The next send is the first Monday of the month after the run date's month. For
 example, the run date 2026-12-01 gives 2027-01-04, not 2026-12-07. This command
 does not read the subscriber file or send email.
 
+## Plan a send (dry run)
+
+```powershell
+uv run mailroom send issues/issue-01.md --dry-run --run-date 2026-12-07
+```
+
+The command checks the issue, then the subscriber list, and writes
+`outbox/plan.json`: the run date and one entry per subscriber with `to`,
+`subject` and `text`. **Nothing is sent**, and real sending is not built, so
+`--dry-run` is required. If a check fails or a placeholder has no value, no new
+plan is written; a plan from an earlier run stays where it is.
+
+The offer and the delivery areas are filled with the marked samples
+`[sample offer]` and `[sample areas]`. Replace them before any real send.
+
+The plan holds subscriber addresses, so Git ignores `outbox/`.
+
 ## Check new sign-ups
 
 ```powershell
@@ -244,6 +261,7 @@ mailroom-live-sparklett/
 │   ├── subscribers.py       the Subscriber model, the list and dates
 │   ├── issue.py             the Issue object and its parts
 │   ├── checks.py            the email rules
+│   ├── plan.py              builds the send plan
 │   └── commands.py          the command line; the only module that prints
 ├── tests/
 │   ├── test_cli.py          tests for the command line
@@ -256,6 +274,7 @@ mailroom-live-sparklett/
 │   └── email-rules.md       what an email issue must contain
 ├── issues/
 │   └── issue-01.md          the first email issue
+├── outbox/                  send plans (not in Git)
 ├── pyproject.toml           project, pytest and Pyright settings
 ├── uv.lock                  locked dependency versions
 ├── AGENTS.md                rules for AI coding agents

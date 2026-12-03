@@ -1,0 +1,65 @@
+"""The send plan: who would get which text. Nothing here sends or prints."""
+
+import json
+import re
+from dataclasses import asdict, dataclass
+from datetime import date
+
+from mailroom.issue import Issue
+from mailroom.subscribers import Subscriber
+
+# The offer and the delivery areas are marked samples: replace them before any
+# real send.
+PLACEHOLDER_VALUES = {
+    "{{company_address}}": "12 Leaf Lane, Portland, OR 97201",
+    "{{unsubscribe_url}}": "https://sparkletts.example/unsubscribe",
+    "{{offer}}": "[sample offer]",
+    "{{delivery_areas}}": "[sample areas]",
+}
+PLACEHOLDER_PATTERN = re.compile(r"\{\{[^{}]*\}\}")
+
+
+class UnfilledPlaceholderError(ValueError):
+    """The issue has placeholders that nothing fills."""
+
+
+@dataclass(frozen=True)
+class Entry:
+    """One email that would be sent."""
+
+    to: str
+    subject: str
+    text: str
+
+
+@dataclass(frozen=True)
+class Plan:
+    """Everything that would be sent on the run date."""
+
+    run_date: date
+    entries: list[Entry]
+
+    def to_json(self) -> str:
+        """Return the plan as the text of a JSON file."""
+        content = {
+            "run_date": self.run_date.isoformat(),
+            "entries": [asdict(entry) for entry in self.entries],
+        }
+        return json.dumps(content, indent=2, ensure_ascii=False) + "\n"
+
+
+def build_plan(issue: Issue, subscribers: list[Subscriber], run_date: date) -> Plan:
+    """Return one entry per subscriber, with every placeholder filled.
+
+    Raise UnfilledPlaceholderError if a placeholder has no value.
+    """
+    entries: list[Entry] = []
+    for person in subscribers:
+        filled = issue.personalize(person.first_name).fill(PLACEHOLDER_VALUES)
+        subject = filled.subject or ""
+        text = filled.body.strip()
+        left = sorted(set(PLACEHOLDER_PATTERN.findall(f"{subject}\n{text}")))
+        if left:
+            raise UnfilledPlaceholderError(", ".join(left))
+        entries.append(Entry(to=person.email, subject=subject, text=text))
+    return Plan(run_date=run_date, entries=entries)
