@@ -156,9 +156,10 @@ The first command sends them one by one; `--at-once 5` uses `asyncio` and has at
 most five in progress. `--latency` waits that many seconds before each request.
 Results are printed by their number in the plan, then the time taken.
 
-Every recipient must pass the guards below before anything is sent. A refused
-email is not retried. If the server cannot be reached, sending stops and says
-how many had been accepted. Running the command again sends everything again.
+Every recipient must pass the guards below before anything is sent. An email is
+retried only as described under [Retries](#retries-and-idempotency-keys). If the
+server still cannot be reached, sending stops and says how many had been
+accepted.
 
 ## Report on the last send
 
@@ -213,7 +214,22 @@ the email back and prints its status.
 | Any other refusal | The server's message | 1 |
 | Nothing is listening | That the practice server is not running, and how to start it | 2 |
 
-A request is made once: a refusal is never retried.
+### Retries and idempotency keys
+
+| What happens to a send | Tried again? |
+|---|---|
+| No connection, or a timeout | Yes |
+| 429 (too many requests) or any 5xx (the server's fault) | Yes |
+| Any other 4xx, such as 422 or 409 | No |
+
+An email is tried at most three times, waiting 0.5 and then 1 second. Reading an
+email back is not retried.
+
+Every email carries an **idempotency key**, made from the issue file's name
+(without `.md`) and the recipient. While the server remembers the key, sending
+the same email again does not send a second copy. If the same file name is sent
+to the same person with changed words, the server refuses it with 409. So give
+each new issue its own file name.
 
 Two guards cannot be switched off: the address must be on this computer
 (`localhost`, `127.0.0.1` or `::1`), and the recipient must be at

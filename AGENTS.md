@@ -64,7 +64,8 @@ Instructions for AI coding agents working in this repository.
 - Data from outside goes through the model before any code uses it.
 - Report every problem with its row. No traceback for a user's mistake.
 - The key and the address come from the environment. Sending works only against localhost.
-- Handle each status on purpose. Never retry a 4xx.
+- Handle each status on purpose. Never retry a 4xx, except 429 (too many requests).
+- Retry only what can succeed later, and every send has an idempotency key.
 - Send with a limit on how many at once.
 - Every change goes on a branch and arrives as a pull request.
 - A pull request shows its evidence: fill in `.github/pull_request_template.md` with the real output of the commands.
