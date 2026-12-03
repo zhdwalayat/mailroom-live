@@ -213,6 +213,17 @@ def test_import_rejects_tom_for_a_future_date(signup_report: list[str]) -> None:
     assert "after today" in text
 
 
+def test_import_exits_with_code_1_when_rows_are_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(cli, "date", SignupDay)
+
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["import", str(SIGNUPS_FILE)])
+
+    assert stopped.value.code == 1
+
+
 def test_cli_rejects_run_date_not_in_calendar() -> None:
     with pytest.raises(SystemExit) as stopped:
         cli.main(["next-send", "--run-date", "2026-02-30"])
