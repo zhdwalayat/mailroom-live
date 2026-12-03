@@ -7,7 +7,9 @@ authors = [
     { name = "Zahida" }
 ]
 requires-python = ">=3.15"
-dependencies = []
+dependencies = [
+    "pydantic>=2.14.4",
+]
 
 [project.scripts]
 mailroom = "mailroom:main"

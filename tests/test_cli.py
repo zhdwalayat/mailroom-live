@@ -1,5 +1,6 @@
 """Tests for the command line."""
 
+from contextlib import suppress
 from datetime import date
 from pathlib import Path
 from typing import Self
@@ -118,6 +119,100 @@ def test_check_command_exits_with_code_1_for_problems(tmp_path: Path) -> None:
     assert stopped.value.code == 1
 
 
+# Importing the new sign-ups. The predictions were made by the project owner.
+
+SIGNUPS_FILE = Path(__file__).parent / "data" / "new-signups.csv"
+
+
+class SignupDay(date):
+    """A date whose today() is always 2026-12-03."""
+
+    @classmethod
+    def today(cls) -> Self:
+        return cls(2026, 12, 3)
+
+
+@pytest.fixture
+def signup_report(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> list[str]:
+    """Return what "import" prints for the new sign-ups on 2026-12-03."""
+    monkeypatch.setattr(cli, "date", SignupDay)
+    with suppress(SystemExit):
+        cli.main(["import", str(SIGNUPS_FILE)])
+    return capsys.readouterr().out.splitlines()
+
+
+def report_for_line(report: list[str], line: int) -> str:
+    """Return the report about one line of the file, or "" if there is none."""
+    return next((text for text in report if text.startswith(f"Line {line}:")), "")
+
+
+def test_import_reports_every_row(signup_report: list[str]) -> None:
+    assert len(signup_report) == 8
+
+
+def test_import_accepts_maria(signup_report: list[str]) -> None:
+    assert report_for_line(signup_report, 2) == "Line 2: accepted"
+
+
+def test_import_rejects_sara_for_the_email_domain(signup_report: list[str]) -> None:
+    text = report_for_line(signup_report, 7)
+
+    assert "rejected" in text
+    assert "@example.com" in text
+
+
+def test_import_rejects_tom_for_joining_after_the_given_run_date(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with suppress(SystemExit):
+        cli.main(["import", str(SIGNUPS_FILE), "--run-date", "2026-12-03"])
+
+    text = report_for_line(capsys.readouterr().out.splitlines(), 8)
+    assert "rejected" in text
+    assert "after today" in text
+
+
+def test_import_accepts_ines(signup_report: list[str]) -> None:
+    assert report_for_line(signup_report, 9) == "Line 9: accepted"
+
+
+def test_import_rejects_omar_for_the_email(signup_report: list[str]) -> None:
+    text = report_for_line(signup_report, 3)
+
+    assert "rejected" in text
+    assert "email" in text
+
+
+def test_import_rejects_lena_for_the_consent(signup_report: list[str]) -> None:
+    text = report_for_line(signup_report, 4)
+
+    assert "rejected" in text
+    assert "consent" in text
+
+
+def test_import_rejects_kofi_for_the_group(signup_report: list[str]) -> None:
+    text = report_for_line(signup_report, 5)
+
+    assert "rejected" in text
+    assert "group" in text
+
+
+def test_import_rejects_hana_for_the_date(signup_report: list[str]) -> None:
+    text = report_for_line(signup_report, 6)
+
+    assert "rejected" in text
+    assert "YYYY-MM-DD" in text
+
+
+def test_import_rejects_tom_for_a_future_date(signup_report: list[str]) -> None:
+    text = report_for_line(signup_report, 8)
+
+    assert "rejected" in text
+    assert "after today" in text
+
+
 def test_cli_rejects_run_date_not_in_calendar() -> None:
     with pytest.raises(SystemExit) as stopped:
         cli.main(["next-send", "--run-date", "2026-02-30"])
@@ -130,3 +225,94 @@ def test_cli_rejects_run_date_without_dashes() -> None:
         cli.main(["next-send", "--run-date", "20261120"])
 
     assert stopped.value.code == 2
+
+
+# Bad data is reported. A missing file or wrong columns stop with exit code 2.
+
+
+def run_on(
+    file: Path, monkeypatch: pytest.MonkeyPatch
+) -> pytest.ExceptionInfo[SystemExit]:
+    """Run the program on a subscriber file on 2026-12-03, expecting it to stop."""
+    monkeypatch.setenv(FILE_SETTING, str(file))
+    monkeypatch.setattr(cli, "date", SignupDay)
+    with pytest.raises(SystemExit) as stopped:
+        cli.main([])
+    return stopped
+
+
+def wrong_columns_file(folder: Path) -> Path:
+    """Write a subscriber file whose header lacks the email column."""
+    path = folder / "wrong.csv"
+    path.write_text("first_name,last_name,group,joined_on,consent\n", "utf-8")
+    return path
+
+
+def test_cli_prints_every_problem_in_a_subscriber_file(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run_on(SIGNUPS_FILE, monkeypatch)
+
+    lines = capsys.readouterr().out.splitlines()
+    assert len([line for line in lines if line.startswith("- Line ")]) == 6
+
+
+def test_cli_exits_with_code_1_for_bad_rows(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert run_on(SIGNUPS_FILE, monkeypatch).value.code == 1
+
+
+def test_cli_exits_with_code_2_without_a_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    assert run_on(tmp_path / "none.csv", monkeypatch).value.code == 2
+
+
+def test_cli_explains_a_missing_file_in_one_sentence(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    run_on(tmp_path / "none.csv", monkeypatch)
+
+    error = capsys.readouterr().err.splitlines()
+    assert len(error) == 1
+    assert error[0].startswith("Cannot read")
+    assert error[0].endswith(".")
+
+
+def test_cli_exits_with_code_2_for_wrong_columns(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    assert run_on(wrong_columns_file(tmp_path), monkeypatch).value.code == 2
+
+
+def test_cli_explains_wrong_columns_in_one_sentence(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    run_on(wrong_columns_file(tmp_path), monkeypatch)
+
+    error = capsys.readouterr().err.splitlines()
+    assert len(error) == 1
+    assert "email" in error[0]
+    assert error[0].endswith(".")
+
+
+def test_next_send_exits_with_code_2_when_there_is_no_later_date() -> None:
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["next-send", "--run-date", "9999-12-01"])
+
+    assert stopped.value.code == 2
+
+
+def test_next_send_explains_in_one_sentence_that_there_is_no_later_date(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit):
+        cli.main(["next-send", "--run-date", "9999-12-01"])
+
+    error = capsys.readouterr().err.splitlines()
+    assert len(error) == 1
+    assert "no later send date" in error[0]
+    assert error[0].endswith(".")

@@ -11,12 +11,15 @@ from mailroom.issue import Issue
 from mailroom.subscribers import (
     DEFAULT_FILE,
     FILE_SETTING,
+    Subscriber,
+    check_our_rules,
     count_emails,
     find_problems,
     group_subscribers,
     next_send_date,
     parse_subscribers,
     read_file,
+    read_subscribers,
     recent_subscribers,
     subscribers_file,
 )
@@ -41,8 +44,9 @@ def problems_for_row(row: str) -> list[str]:
 
 def counts_as_recent(joined_on: str) -> bool:
     """Say whether this join date counts in the 30 days up to 2026-11-20."""
-    text = HEADER + f"A,B,a@example.com,g,{joined_on},form\n"
-    return len(recent_subscribers(parse_subscribers(text), date(2026, 11, 20), 30)) == 1
+    text = HEADER + f"A,B,a@example.com,tea-curious,{joined_on},form\n"
+    people = parse_subscribers(text, TODAY)
+    return len(recent_subscribers(people, date(2026, 11, 20), 30)) == 1
 
 
 def use_subscribers_file(
@@ -62,7 +66,7 @@ def test_read_file_returns_text() -> None:
 
 
 def test_count_emails_finds_24_in_sample_data() -> None:
-    assert count_emails(parse_subscribers(read_file(DATA_FILE))) == 24
+    assert count_emails(parse_subscribers(read_file(DATA_FILE), TODAY)) == 24
 
 
 def test_subscribers_file_uses_the_setting(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -162,24 +166,55 @@ def test_find_problems_reports_a_join_date_after_today() -> None:
     assert "after today" in problems[0]
 
 
-def test_find_problems_finds_five_bad_lines_in_new_signups() -> None:
+def test_find_problems_finds_six_bad_lines_in_new_signups() -> None:
     problems = find_problems(read_file(SIGNUPS_FILE), TODAY)
 
     lines = [problem.split(":")[0] for problem in problems]
-    assert lines == ["Line 3", "Line 4", "Line 5", "Line 6", "Line 8"]
+    assert lines == ["Line 3", "Line 4", "Line 5", "Line 6", "Line 7", "Line 8"]
+
+
+# Our own rules, applied after the model
+
+
+def subscriber(email: str, joined_on: str) -> Subscriber:
+    """Make a Subscriber the model accepts, with this address and join date."""
+    return Subscriber.model_validate(
+        {
+            "first_name": "A",
+            "last_name": "B",
+            "email": email,
+            "group": "tea-curious",
+            "joined_on": joined_on,
+            "consent": "form",
+        }
+    )
+
+
+def test_our_rules_reject_an_address_not_at_example_com() -> None:
+    problems = check_our_rules(subscriber("a@example.org", "2026-11-06"), TODAY)
+
+    assert len(problems) == 1
+    assert "@example.com" in problems[0]
+
+
+def test_our_rules_reject_a_join_date_after_the_run_date() -> None:
+    problems = check_our_rules(subscriber("a@example.com", "2027-01-15"), TODAY)
+
+    assert len(problems) == 1
+    assert "after today" in problems[0]
 
 
 # Grouping
 
 
 def test_group_subscribers_orders_groups_by_name() -> None:
-    groups = group_subscribers(parse_subscribers(HEADER + THREE_ROWS))
+    groups = group_subscribers(parse_subscribers(HEADER + THREE_ROWS, TODAY))
 
     assert list(groups) == ["gift-buyers", "tea-curious"]
 
 
 def test_group_subscribers_puts_people_in_their_group() -> None:
-    groups = group_subscribers(parse_subscribers(HEADER + THREE_ROWS))
+    groups = group_subscribers(parse_subscribers(HEADER + THREE_ROWS, TODAY))
 
     assert [person.email for person in groups["tea-curious"]] == [
         "a@example.com",
@@ -188,7 +223,7 @@ def test_group_subscribers_puts_people_in_their_group() -> None:
 
 
 def test_group_subscribers_finds_8_in_each_sample_group() -> None:
-    groups = group_subscribers(parse_subscribers(read_file(DATA_FILE)))
+    groups = group_subscribers(parse_subscribers(read_file(DATA_FILE), TODAY))
 
     assert {name: len(members) for name, members in groups.items()} == {
         "daily-drinkers": 8,
@@ -239,12 +274,45 @@ def test_main_hides_subscriber_details_for_bad_file(
 
 
 def test_main_explains_a_file_it_cannot_read(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
 ) -> None:
     monkeypatch.setenv(FILE_SETTING, str(tmp_path / "none.csv"))
 
-    with pytest.raises(SystemExit, match="Cannot read"):
+    with pytest.raises(SystemExit) as stopped:
         main()
+
+    assert stopped.value.code == 2
+    assert "Cannot read" in capsys.readouterr().err
+
+
+# Reading subscribers: the good ones and every problem
+
+
+def test_read_subscribers_returns_2_good_new_signups() -> None:
+    result = read_subscribers(read_file(SIGNUPS_FILE), TODAY)
+
+    assert len(result.subscribers) == 2
+
+
+def test_read_subscribers_returns_6_problems_for_new_signups() -> None:
+    result = read_subscribers(read_file(SIGNUPS_FILE), TODAY)
+
+    assert len(result.problems) == 6
+
+
+def test_read_subscribers_gives_each_problem_its_row_and_field() -> None:
+    result = read_subscribers(read_file(SIGNUPS_FILE), TODAY)
+
+    assert [(problem.line, problem.field) for problem in result.problems] == [
+        (3, "email"),
+        (4, "consent"),
+        (5, "group"),
+        (6, "joined_on"),
+        (7, "email"),
+        (8, "joined_on"),
+    ]
 
 
 # Recent subscribers
@@ -252,7 +320,7 @@ def test_main_explains_a_file_it_cannot_read(
 
 def test_recent_subscribers_finds_7_in_sample_data() -> None:
     recent = recent_subscribers(
-        parse_subscribers(read_file(DATA_FILE)), date(2026, 11, 20), 30
+        parse_subscribers(read_file(DATA_FILE), TODAY), date(2026, 11, 20), 30
     )
 
     assert len(recent) == 7
@@ -277,11 +345,12 @@ def test_recent_subscribers_excludes_day_after_the_run_date() -> None:
 def test_recent_subscribers_keeps_the_file_order() -> None:
     # The later date comes first, so sorting by date would also fail this test.
     text = HEADER + (
-        "A,B,a@example.com,g,2026-11-20,form\n"
-        "C,D,c@example.com,g,2026-10-21,form\n"
+        "A,B,a@example.com,tea-curious,2026-11-20,form\n"
+        "C,D,c@example.com,tea-curious,2026-10-21,form\n"
     )
 
-    recent = recent_subscribers(parse_subscribers(text), date(2026, 11, 20), 30)
+    people = parse_subscribers(text, TODAY)
+    recent = recent_subscribers(people, date(2026, 11, 20), 30)
 
     joined = [person.joined_on.isoformat() for person in recent]
     assert joined == ["2026-11-20", "2026-10-21"]
