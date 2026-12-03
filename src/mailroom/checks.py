@@ -22,10 +22,22 @@ def check_subject(issue: Issue) -> list[str]:
     return _check_header(issue.subject, "Subject", SUBJECT_LIMIT)
 
 
+def _repeats(preview: str | None, subject: str | None) -> bool:
+    """Whether the preview contains the whole subject, in any capitals.
+
+    A missing or empty subject or preview is reported by its own rule instead.
+    """
+    if not preview or not subject:
+        return False
+    return subject.casefold() in preview.casefold()
+
+
 def check_issue(issue: Issue) -> list[str]:
     """Return every problem in an issue, empty when it is fine."""
     problems = check_subject(issue)
     problems += _check_header(issue.preview, "Preview", PREVIEW_LIMIT)
+    if _repeats(issue.preview, issue.subject):
+        problems.append("Preview repeats the subject")
 
     body = issue.body
     if FIRST_NAME_PLACEHOLDER not in body:

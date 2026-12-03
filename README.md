@@ -353,6 +353,8 @@ mailroom-live-sparklett/
 ├── data/                    your local data (not in Git)
 ├── docs/
 │   └── email-rules.md       what an email issue must contain
+├── .github/
+│   └── pull_request_template.md
 ├── issues/
 │   └── issue-01.md          the first email issue
 ├── outbox/                  send plans and records (not in Git)

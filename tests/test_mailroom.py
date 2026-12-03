@@ -503,3 +503,32 @@ def test_personalize_leaves_the_unsubscribe_placeholder() -> None:
     body = first_issue().personalize("Ayesha").body
 
     assert "{{unsubscribe_url}}" in body
+
+
+# The preview must not repeat the subject. The cases were chosen by the project owner.
+
+
+def issue_with_preview(preview: str) -> Issue:
+    """Return the good issue with this preview."""
+    text = GOOD_ISSUE.replace("Your first bottle arrives on Monday.", preview)
+    return Issue.from_text(text)
+
+
+def test_check_issue_reports_a_preview_that_is_the_subject() -> None:
+    problems = check_issue(issue_with_preview("Sparkletts home delivery starts Monday"))
+
+    assert len(problems) == 1
+    assert "repeats the subject" in problems[0]
+
+
+def test_check_issue_reports_a_preview_containing_the_subject_in_capitals() -> None:
+    preview = "SPARKLETTS HOME DELIVERY STARTS MONDAY. Order now"
+
+    problems = check_issue(issue_with_preview(preview))
+
+    assert len(problems) == 1
+    assert "repeats the subject" in problems[0]
+
+
+def test_check_issue_accepts_a_preview_worded_differently() -> None:
+    assert check_issue(issue_with_preview("Your first bottle is on its way.")) == []

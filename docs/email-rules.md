@@ -7,6 +7,7 @@ body. Each broken rule below counts as one problem.
 |---|---|
 | Subject | No `Subject:` line, an empty subject, or more than 50 characters |
 | Preview | No `Preview:` line, an empty preview, or more than 90 characters |
+| Repeated subject | The preview contains the whole subject, in any capitals |
 | First name | The body does not contain `{{first_name}}` |
 | Link | The body does not have exactly one link starting `http://` or `https://` |
 | Greeting | No line in the body starts with `Hi ` |
