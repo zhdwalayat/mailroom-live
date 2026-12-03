@@ -5,12 +5,14 @@ the two ever disagree, AGENTS.md wins.
 
 ## 1. Only a reviewer can catch these
 
-No test enforces these rules. A pull request can break one and still pass.
+Tests do not enforce these rules; at most they cover a single case, such as one
+test that bad rows are reported without subscriber details. A pull request can
+break a rule and still pass.
 
 ### Privacy and secrets
 
-- [ ] No real subscriber data is committed, pasted or printed, in the files or
-      in the pull request text. Test data is made up.
+- [ ] No real subscriber data is committed, opened or printed, and none is
+      pasted into the files or the pull request text.
 - [ ] No API key, `.env` file or other secret is committed.
 
 ### Tests and evidence
@@ -19,6 +21,8 @@ No test enforces these rules. A pull request can break one and still pass.
       decides the test cases and their answers: read every changed or deleted
       line in `tests/`.
 - [ ] A new behavior has one test, named for the behavior it checks.
+- [ ] Tests that need sample data read `tests/data/subscribers.csv`, which
+      holds only made-up data.
 - [ ] The evidence in the pull request template is the real output of the
       commands, run on this branch.
 - [ ] If something broke along the way, the full error was shown before
@@ -60,7 +64,6 @@ The tests cover the code that exists today. New code can get around them.
       retried. The no-retry test covers `send-one` with a 422, not every path.
 - [ ] **Sending many emails** has a limit on how many go at once. The test
       covers `send --at-once`, not a new way of sending.
-- [ ] **`resend_sender.py`** has no tests. Review any change to it by reading it.
 
 ## 3. GitHub checks these
 
@@ -72,6 +75,10 @@ The tests cover the code that exists today. New code can get around them.
 - `uv run pyright` (strict, 0 errors)
 - `uv run mailroom check` on every file in `issues/`
 
-It stops at the first step that fails, so later steps may not have run. Also
-check that the pull request does not weaken the workflow, the tests it runs or
-the `pyright` settings: the checks run the version in the pull request.
+It stops at the first step that fails, so later steps may not have run.
+
+## 4. Extra checks, not rules in AGENTS.md
+
+- [ ] `resend_sender.py` has no tests. Review any change to it by reading it.
+- [ ] The pull request does not weaken the workflow, the tests it runs or the
+      `pyright` settings: the checks run the version in the pull request.
