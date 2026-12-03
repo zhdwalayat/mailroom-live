@@ -4,7 +4,8 @@ A small Python program that checks a subscriber list stored in a CSV file,
 counts the subscribers in each group and checks an email issue before it goes
 out.
 
-It **does not send email**.
+It **does not send real email**. It can send one practice email to a server on
+your own computer.
 
 ## What it does
 
@@ -131,6 +132,27 @@ The offer and the delivery areas are filled with the marked samples
 `[sample offer]` and `[sample areas]`. Replace them before any real send.
 
 The plan holds subscriber addresses, so Git ignores `outbox/`.
+
+## Send one practice email
+
+Start your practice email server first, then:
+
+```powershell
+uv run mailroom send-one issues/issue-01.md --to delivered@resend.dev
+```
+
+The command checks the issue, fills the placeholders (the greeting is
+`Hi there,`), posts it to `/emails`, prints the status code and id, then reads
+the email back and prints its status.
+
+| Setting | Meaning | Default |
+|---|---|---|
+| `RESEND_API_URL` | The practice server's address | `http://localhost:4000` |
+| `RESEND_API_KEY` | The key, sent as a Bearer header | `re_practice` |
+
+Two guards cannot be switched off: the address must be on this computer
+(`localhost`, `127.0.0.1` or `::1`), and the recipient must be at
+`@example.com` or `@resend.dev`.
 
 ## Check new sign-ups
 
@@ -262,6 +284,7 @@ mailroom-live-sparklett/
 │   ├── issue.py             the Issue object and its parts
 │   ├── checks.py            the email rules
 │   ├── plan.py              builds the send plan
+│   ├── sender.py            talks to the practice email server
 │   └── commands.py          the command line; the only module that prints
 ├── tests/
 │   ├── test_cli.py          tests for the command line

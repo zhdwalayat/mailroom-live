@@ -7,7 +7,7 @@ Instructions for AI coding agents working in this repository.
 - Name: `mailroom-live-sparklett`
 - Language: Python 3.15 (`requires-python = ">=3.15"`)
 - Package manager: [uv](https://docs.astral.sh/uv/)
-- Current state: early development. The program reads the subscriber CSV, reports mistakes in it, counts the subscribers in each group and those who joined recently, works out the next send date and checks an email issue against the email rules. It does not send email.
+- Current state: early development. The program reads the subscriber CSV, reports mistakes in it, counts the subscribers in each group and those who joined recently, works out the next send date and checks an email issue against the email rules. It does not send real email; `send-one` sends to a practice server on this computer.
 
 ## Layout
 
@@ -16,6 +16,7 @@ Instructions for AI coding agents working in this repository.
   - `issue.py` - the `Issue` class: an email issue and its parts
   - `checks.py` - the email rules
   - `plan.py` - builds the send plan
+  - `sender.py` - talks to the practice email server
   - `commands.py` - the command line
 - `tests/` - pytest tests: `test_mailroom.py` for the logic, `test_cli.py` for the command line
 - `tests/data/` - made-up sample data for the tests
@@ -36,6 +37,7 @@ Instructions for AI coding agents working in this repository.
 | Check an email issue | `uv run mailroom check <issue file>` |
 | Check a sign-up file | `uv run mailroom import <file>` |
 | Plan a send without sending | `uv run mailroom send <issue file> --dry-run --run-date YYYY-MM-DD` |
+| Send one practice email | `uv run mailroom send-one <issue file> --to delivered@resend.dev` |
 | Type check | `uv run pyright` |
 | Run tests | `uv run pytest` |
 
@@ -49,6 +51,7 @@ Instructions for AI coding agents working in this repository.
 - Pass `Subscriber` and `Issue` objects around, never raw rows or raw text. Raw file text is only checked and turned into objects right after it is read.
 - Data from outside goes through the model before any code uses it.
 - Report every problem with its row. No traceback for a user's mistake.
+- The key and the address come from the environment. Sending works only against localhost.
 - Add dependencies with `uv add <package>`, or `uv add --dev <package>` for development tools.
 - Do not edit `uv.lock` by hand.
 - The checks are now pytest tests in `tests/`. Write one test per behavior and name it for the behavior it checks. Tests that need sample data read `tests/data/subscribers.csv`, which must hold only made-up data.
