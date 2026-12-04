@@ -4,6 +4,9 @@ import json
 import re
 from dataclasses import asdict, dataclass
 from datetime import date
+from typing import Self
+
+from pydantic import TypeAdapter
 
 from mailroom.issue import Issue
 from mailroom.subscribers import Subscriber
@@ -36,12 +39,19 @@ class Entry:
 class Plan:
     """Everything that would be sent on the run date."""
 
+    issue: str  # the issue's name, part of every idempotency key
     run_date: date
     entries: list[Entry]
+
+    @classmethod
+    def from_json(cls, text: str) -> Self:
+        """Read a saved plan through a model. Raise ValidationError if it is not one."""
+        return TypeAdapter(cls).validate_json(text)
 
     def to_json(self) -> str:
         """Return the plan as the text of a JSON file."""
         content = {
+            "issue": self.issue,
             "run_date": self.run_date.isoformat(),
             "entries": [asdict(entry) for entry in self.entries],
         }
@@ -62,7 +72,9 @@ def fill_for(issue: Issue, first_name: str) -> tuple[str, str]:
     return subject, text
 
 
-def build_plan(issue: Issue, subscribers: list[Subscriber], run_date: date) -> Plan:
+def build_plan(
+    issue: Issue, subscribers: list[Subscriber], run_date: date, issue_name: str
+) -> Plan:
     """Return one entry per subscriber, with every placeholder filled.
 
     Raise UnfilledPlaceholderError if a placeholder has no value.
@@ -71,4 +83,4 @@ def build_plan(issue: Issue, subscribers: list[Subscriber], run_date: date) -> P
     for person in subscribers:
         subject, text = fill_for(issue, person.first_name)
         entries.append(Entry(to=person.email, subject=subject, text=text))
-    return Plan(run_date=run_date, entries=entries)
+    return Plan(issue=issue_name, run_date=run_date, entries=entries)

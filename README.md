@@ -59,6 +59,7 @@ Checked 24 subscribers. No problems found.
 - daily-drinkers: 8
 - gift-buyers: 8
 - water-curious: 8
+Gave consent: 24
 ```
 
 ## Use your own list
@@ -106,7 +107,8 @@ Output with the sample data:
 
 - The count covers both end dates, here 2026-10-21 and 2026-11-20. People who
   joined after the run date are not counted.
-- `--since-days` is required. Use a whole number, 0 or more.
+- Give either `--since-days` (a whole number, 0 or more) or `--since` with a
+  date, such as `--since 2026-10-01`. People who joined on that date count.
 - The file is checked first. If it has mistakes, they are listed and nothing is
   counted.
 
@@ -160,6 +162,16 @@ Every recipient must pass the guards below before anything is sent. An email is
 retried only as described under [Retries](#retries-and-idempotency-keys). If the
 server still cannot be reached, sending stops and says how many had been
 accepted.
+
+### Send the saved plan
+
+```powershell
+uv run mailroom send --from-plan
+```
+
+This reads `outbox/plan.json` back through a model, checks each subject again
+and sends the plan. A bad subject is listed by its entry number, and nothing
+is sent. Other edits to the plan are not checked against the email rules.
 
 ## Report on the last send
 
@@ -215,6 +227,8 @@ the email back and prints its status.
 | Nothing is listening | That the practice server is not running, and how to start it | 2 |
 
 ### Retries and idempotency keys
+
+Each retry is shown, for example `Try 1 failed, waiting 0.5 s`.
 
 | What happens to a send | Tried again? |
 |---|---|
@@ -295,6 +309,8 @@ Line 9: accepted
 The command exits with code 1 if any row is rejected. It only reports: it does
 not add anyone to your subscriber list, and it does not compare the file with
 that list.
+
+Add `--strict` to stop at the first rejected row.
 
 ## Check an email issue
 

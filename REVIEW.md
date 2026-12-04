@@ -12,6 +12,10 @@ Tests do not enforce these rules; at most they cover a single case, such as one
 test that bad rows are reported without subscriber details. A pull request can
 break a rule and still pass.
 
+### Email content
+
+- [ ] An email issue must not promise a price.
+
 ### Privacy and secrets
 
 - [ ] No real subscriber data is committed, opened or printed, and none is

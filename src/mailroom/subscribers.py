@@ -1,11 +1,11 @@
-"""Subscribers and dates: read the subscriber list, check it and count from it."""
+"""Subscribers: read the subscriber list, check it and count from it."""
 
 import csv
 import io
 import os
 import re
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
 from typing import Literal, get_args
 
@@ -43,6 +43,11 @@ class Subscriber(BaseModel):
     group: Group
     joined_on: date
     consent: str
+
+    @property
+    def full_name(self) -> str:
+        """The first and last name together."""
+        return f"{self.first_name} {self.last_name}".strip()
 
     @field_validator("email")
     @classmethod
@@ -274,6 +279,18 @@ def find_problems(text: str, today: date) -> list[str]:
     return [str(problem) for problem in result.problems]
 
 
+def count_consent(subscribers: list[Subscriber]) -> int:
+    """Return the number of subscribers who gave consent."""
+    return sum(bool(person.consent.strip()) for person in subscribers)
+
+
+def joined_since(
+    subscribers: list[Subscriber], since: date, run_date: date
+) -> list[Subscriber]:
+    """Return who joined from the since date up to the run date, both included."""
+    return [person for person in subscribers if since <= person.joined_on <= run_date]
+
+
 def group_subscribers(subscribers: list[Subscriber]) -> dict[str, list[Subscriber]]:
     """Return the subscribers in each group, with the groups in name order."""
     groups: dict[str, list[Subscriber]] = {}
@@ -294,11 +311,3 @@ def recent_subscribers(
         for person in subscribers
         if 0 <= (run_date - person.joined_on).days <= days
     ]
-
-
-def next_send_date(run_date: date) -> date:
-    """Return the first Monday of the month after the run date's month."""
-    # 32 days after the 1st of a month always falls in the next month.
-    next_month = (run_date.replace(day=1) + timedelta(days=32)).replace(day=1)
-    # weekday() numbers Monday as 0.
-    return next_month + timedelta(days=-next_month.weekday() % 7)

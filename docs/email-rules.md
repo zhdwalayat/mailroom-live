@@ -17,5 +17,9 @@ body. Each broken rule below counts as one problem.
 
 Spaces before and after the subject and the preview are not counted.
 
+`mailroom check` shows the line of a problem that sits on one, for example
+`Line 2: Preview is too long: 91 characters, limit 90`. Something missing has no
+line number.
+
 Subject and preview length count what Python's `len()` counts: Unicode code
 points, not the characters you see. `👍🏽` shows as one character and counts as 2.

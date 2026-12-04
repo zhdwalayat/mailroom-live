@@ -18,7 +18,7 @@ from typing import NoReturn
 import httpx
 from pydantic import ValidationError
 
-from mailroom.checks import check_issue
+from mailroom.checks import check_issue, check_planned_subject, find_issue_problems
 from mailroom.guard import guard_problems
 from mailroom.issue import Issue
 from mailroom.plan import (
@@ -29,6 +29,7 @@ from mailroom.plan import (
     fill_for,
 )
 from mailroom.report import build_report, from_json, record_of, to_json
+from mailroom.send_dates import next_send_date
 from mailroom.sender import (
     Answer,
     RefusedError,
@@ -48,11 +49,12 @@ from mailroom.subscribers import (
     Subscriber,
     WrongColumnsError,
     check_rows,
+    count_consent,
     count_emails,
     group_subscribers,
     is_date,
+    joined_since,
     missing_columns,
-    next_send_date,
     read_file,
     read_subscribers,
     recent_subscribers,
@@ -122,6 +124,7 @@ def report(path: Path | None = None) -> None:
     print(f"Checked {count_emails(subscribers)} subscribers. No problems found.")
     for group, members in group_subscribers(subscribers).items():
         print(f"- {group}: {len(members)}")
+    print(f"Gave consent: {count_consent(subscribers)}")
 
 
 def _run_date(value: str) -> date:
@@ -185,7 +188,9 @@ def _parser() -> argparse.ArgumentParser:
     subscribers = commands.add_parser(
         "subscribers", parents=[shared, listed], help="count who joined recently"
     )
-    subscribers.add_argument("--since-days", type=_day_count, required=True)
+    period = subscribers.add_mutually_exclusive_group(required=True)
+    period.add_argument("--since-days", type=_day_count)
+    period.add_argument("--since", type=_run_date, help="a date, as YYYY-MM-DD")
     commands.add_parser("next-send", parents=[shared], help="show the next send date")
     commands.add_parser(
         "report", parents=[listed], help="report on the last send"
@@ -196,14 +201,21 @@ def _parser() -> argparse.ArgumentParser:
         "import", parents=[shared], help="say which rows of a sign-up file are accepted"
     )
     importing.add_argument("signup_file", type=Path)
+    importing.add_argument(
+        "--strict", action="store_true", help="stop at the first rejected row"
+    )
     send = commands.add_parser(
         "send",
         parents=[shared, listed],
         help="send an issue to the practice server",
     )
-    send.add_argument("issue_file", type=Path)
-    send.add_argument(
+    send.add_argument("issue_file", type=Path, nargs="?")
+    way = send.add_mutually_exclusive_group()
+    way.add_argument(
         "--dry-run", action="store_true", help="write the plan without sending"
+    )
+    way.add_argument(
+        "--from-plan", action="store_true", help="check and send the saved plan"
     )
     send.add_argument(
         "--latency", type=_seconds, default=0.0, help="wait before each request"
@@ -224,7 +236,7 @@ def _parser() -> argparse.ArgumentParser:
 
 def _check_issue_file(path: Path) -> None:
     """Print every problem in an issue file and exit with 1, or print OK."""
-    problems = check_issue(Issue.from_text(_read_text(path)))
+    problems = find_issue_problems(Issue.from_text(_read_text(path)))
     for problem in problems:
         print(problem)
     if problems:
@@ -232,10 +244,11 @@ def _check_issue_file(path: Path) -> None:
     print("OK")
 
 
-def _import_file(path: Path, run_date: date) -> None:
+def _import_file(path: Path, run_date: date, strict: bool) -> None:
     """Print whether each row is accepted or rejected, and why.
 
     Nothing is added to the subscriber list. Exit with 1 if a row is rejected.
+    When strict, stop at the first rejected row.
     """
     text = _read_text(path)
     try:
@@ -252,6 +265,8 @@ def _import_file(path: Path, run_date: date) -> None:
         else:
             reasons = "; ".join(problem.message for problem in row.problems)
             print(f"Line {row.line}: rejected: {reasons}")
+            if strict:
+                break
     if any(row.problems for row in rows):
         sys.exit(1)
 
@@ -321,7 +336,7 @@ def _send_one(path: Path, to: str, transport: httpx.BaseTransport | None) -> Non
     try:
         with open_client(server, transport) as client:
             key = idempotency_key(path.stem, to)
-            sent = post_email(client, to, subject, text, key)
+            sent = post_email(client, to, subject, text, key, _say_retry)
             email_id = _require_accepted_email(sent)
             print(f"Id: {email_id}")
             _require_found_email(get_email(client, email_id), email_id)
@@ -334,7 +349,7 @@ def _checked_plan(path: Path, run_date: date, listing: Path | None) -> Plan:
     issue = _read_checked_issue(path)
     subscribers = read_checked_subscribers(run_date, listing)
     try:
-        return build_plan(issue, subscribers, run_date)
+        return build_plan(issue, subscribers, run_date, path.stem)
     except UnfilledPlaceholderError as error:
         print(f"No plan made: there is no value for {error}.")
         sys.exit(1)
@@ -345,12 +360,40 @@ async def _send_together(
     plan: Plan,
     latency: float,
     limit: int,
-    issue_name: str,
     transport: httpx.AsyncBaseTransport | None,
 ) -> list[Answer]:
     """Send the plan with asyncio, at most limit at a time."""
     async with open_async_client(server, transport) as client:
-        return await send_at_once(client, plan.entries, latency, limit, issue_name)
+        return await send_at_once(
+            client, plan.entries, latency, limit, plan.issue, _say_retry
+        )
+
+
+def _saved_plan() -> Plan:
+    """Read the saved plan and check its subjects again.
+
+    Stop if it is not a plan. Print every bad subject and exit with 1.
+    """
+    text = _read_text(PLAN_FILE)
+    try:
+        plan = Plan.from_json(text)
+    except ValidationError:
+        _stop(f"Cannot use {PLAN_FILE.as_posix()}: it is not a send plan.")
+    problems = [
+        f"Entry {number}: {problem}"
+        for number, entry in enumerate(plan.entries, start=1)
+        for problem in check_planned_subject(entry.subject)
+    ]
+    for problem in problems:
+        print(problem)
+    if problems:
+        sys.exit(1)
+    return plan
+
+
+def _say_retry(number: int, wait: float) -> None:
+    """Print which try failed and how long until the next one."""
+    print(f"Try {number} failed, waiting {wait} s")
 
 
 def _save(path: Path, text: str) -> None:
@@ -390,7 +433,7 @@ def _send_report(listing: Path | None) -> None:
 
 
 def _send_plan(
-    path: Path,
+    path: Path | None,
     run_date: date,
     listing: Path | None,
     latency: float,
@@ -398,9 +441,12 @@ def _send_plan(
     transport: httpx.BaseTransport | None,
     async_transport: httpx.AsyncBaseTransport | None,
 ) -> None:
-    """Send the whole plan to the practice server and say how long it took."""
+    """Send a whole plan to the practice server and say how long it took.
+
+    With no issue file, the saved plan is checked and sent.
+    """
     server = Server.from_environment()
-    plan = _checked_plan(path, run_date, listing)
+    plan = _saved_plan() if path is None else _checked_plan(path, run_date, listing)
     try:
         # Every recipient passes the guards before the first email is sent.
         for entry in plan.entries:
@@ -415,11 +461,11 @@ def _send_plan(
     try:
         if limit is None:
             with open_client(server, transport) as client:
-                answers = send_in_turn(client, plan.entries, latency, path.stem)
+                answers = send_in_turn(
+                    client, plan.entries, latency, plan.issue, _say_retry
+                )
         else:
-            sending = _send_together(
-                server, plan, latency, limit, path.stem, async_transport
-            )
+            sending = _send_together(server, plan, latency, limit, async_transport)
             answers = asyncio.run(sending)
     except SendStoppedError as error:
         _save_record(plan.entries, error.answers)
@@ -499,11 +545,16 @@ def main(
         _send_one(arguments.issue_file, arguments.to, transport)
         return
     if arguments.command == "import":
-        _import_file(arguments.signup_file, arguments.run_date or date.today())
+        run_on = arguments.run_date or date.today()
+        _import_file(arguments.signup_file, run_on, arguments.strict)
         return
 
     run_date: date = arguments.run_date or date.today()
     if arguments.command == "send":
+        if arguments.from_plan and (arguments.issue_file or listing):
+            parser.error("--from-plan takes no issue file and no subscriber file")
+        if not arguments.from_plan and not arguments.issue_file:
+            parser.error("send needs an issue file, or --from-plan")
         if arguments.dry_run:
             _plan_send(arguments.issue_file, run_date, listing)
         else:
@@ -521,8 +572,14 @@ def main(
         _print_next_send(run_date)
         return
 
-    days: int = arguments.since_days
     # The file is checked against the real date, even for an earlier run date.
     subscribers = read_checked_subscribers(date.today(), listing)
-    count = len(recent_subscribers(subscribers, run_date, days))
-    print(f"{count} subscribers joined in the last {days} days (run date {run_date}).")
+    since: date | None = arguments.since
+    if since:
+        count = len(joined_since(subscribers, since, run_date))
+        period = f"since {since}"
+    else:
+        days: int = arguments.since_days
+        count = len(recent_subscribers(subscribers, run_date, days))
+        period = f"in the last {days} days"
+    print(f"{count} subscribers joined {period} (run date {run_date}).")
