@@ -81,6 +81,7 @@ Instructions for AI coding agents working in this repository.
 - A pull request shows its evidence: fill in `.github/pull_request_template.md` with the real output of the commands.
 - The checks must pass before a merge. `main` is protected: a pull request and the passing `checks` workflow are required.
 - An email issue must not promise a price.
+- Predictions go in `notes/predictions.md`. The owner writes each one before the step is run. Never write, change or backfill a prediction; a step with none says "Not recorded".
 - Reviewers read `REVIEW.md`.
 - Add dependencies with `uv add <package>`, or `uv add --dev <package>` for development tools.
 - Do not edit `uv.lock` by hand.
