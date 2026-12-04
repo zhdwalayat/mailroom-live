@@ -13,6 +13,7 @@ body. Each broken rule below counts as one problem.
 | Secure link | A link starts `http://` instead of `https://`; each such link is a problem of its own |
 | Greeting | No line in the body starts with `Hi ` |
 | Footer | The body lacks `{{company_address}}` or `{{unsubscribe_url}}` |
+| Placeholder | A `{{...}}` in the subject, preview or body that a send cannot fill; each different one is a problem of its own. The known ones are `{{first_name}}`, `{{company_address}}`, `{{unsubscribe_url}}`, `{{offer}}` and `{{delivery_areas}}` |
 
 Spaces before and after the subject and the preview are not counted.
 

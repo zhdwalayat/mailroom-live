@@ -1,6 +1,7 @@
 """The checks: the rules an email issue must follow, as in docs/email-rules.md."""
 
 from mailroom.issue import FIRST_NAME_PLACEHOLDER, Issue
+from mailroom.plan import PLACEHOLDER_PATTERN, PLACEHOLDER_VALUES
 
 SUBJECT_LIMIT = 50  # the longest subject allowed, in characters
 PREVIEW_LIMIT = 90  # the longest preview allowed, in characters
@@ -32,6 +33,14 @@ def _repeats(preview: str | None, subject: str | None) -> bool:
     return subject.casefold() in preview.casefold()
 
 
+def _unknown_placeholders(issue: Issue) -> list[str]:
+    """Return each placeholder that a send cannot fill, once, in order."""
+    text = "\n".join((issue.subject or "", issue.preview or "", issue.body))
+    known = {FIRST_NAME_PLACEHOLDER, *PLACEHOLDER_VALUES}
+    found = dict.fromkeys(PLACEHOLDER_PATTERN.findall(text))
+    return [name for name in found if name not in known]
+
+
 def check_issue(issue: Issue) -> list[str]:
     """Return every problem in an issue, empty when it is fine."""
     problems = check_subject(issue)
@@ -56,4 +65,5 @@ def check_issue(issue: Issue) -> list[str]:
         problems.append(
             "Footer needs both {{company_address}} and {{unsubscribe_url}}"
         )
+    problems += [f"Unknown placeholder {name}" for name in _unknown_placeholders(issue)]
     return problems

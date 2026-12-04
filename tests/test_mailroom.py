@@ -481,6 +481,14 @@ def test_check_issue_reports_a_body_without_first_name() -> None:
     assert "{{first_name}}" in problems[0]
 
 
+def test_check_issue_reports_a_misspelled_placeholder() -> None:
+    issue = GOOD_ISSUE.replace("{{company_address}}", "{{frist_name}} {{company_address}}")
+
+    problems = check_issue(Issue.from_text(issue))
+
+    assert problems == ["Unknown placeholder {{frist_name}}"]
+
+
 def test_check_issue_reports_two_links_and_an_http_link_as_two_problems() -> None:
     issue = GOOD_ISSUE + "Prices: http://sparkletts.example/prices\n"
 
