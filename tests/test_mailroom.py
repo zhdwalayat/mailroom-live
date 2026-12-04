@@ -29,11 +29,11 @@ SIGNUPS_FILE = Path(__file__).parent / "data" / "new-signups.csv"
 TODAY = date(2026, 12, 3)  # the date the file checks treat as today
 
 HEADER = "first_name,last_name,email,group,joined_on,consent\n"
-GOOD_ROW = "Sam,Lee,sam.lee@example.com,tea-curious,2026-09-14,waitlist form\n"
+GOOD_ROW = "Sam,Lee,sam.lee@example.com,water-curious,2026-09-14,waitlist form\n"
 THREE_ROWS = (
-    "A,B,a@example.com,tea-curious,2026-09-14,form\n"
+    "A,B,a@example.com,water-curious,2026-09-14,form\n"
     "C,D,c@example.com,gift-buyers,2026-09-15,form\n"
-    "E,F,e@example.com,tea-curious,2026-09-16,form\n"
+    "E,F,e@example.com,water-curious,2026-09-16,form\n"
 )
 
 
@@ -44,7 +44,7 @@ def problems_for_row(row: str) -> list[str]:
 
 def counts_as_recent(joined_on: str) -> bool:
     """Say whether this join date counts in the 30 days up to 2026-11-20."""
-    text = HEADER + f"A,B,a@example.com,tea-curious,{joined_on},form\n"
+    text = HEADER + f"A,B,a@example.com,water-curious,{joined_on},form\n"
     people = parse_subscribers(text, TODAY)
     return len(recent_subscribers(people, date(2026, 11, 20), 30)) == 1
 
@@ -97,13 +97,13 @@ def test_find_problems_names_missing_column() -> None:
 
 
 def test_find_problems_reports_empty_email() -> None:
-    problems = problems_for_row("A,B,,tea-curious,2026-09-14,form")
+    problems = problems_for_row("A,B,,water-curious,2026-09-14,form")
 
     assert problems == ["Line 2: email is empty or not valid"]
 
 
 def test_find_problems_reports_email_without_at_sign() -> None:
-    problems = problems_for_row("A,B,a.example.com,tea-curious,2026-09-14,form")
+    problems = problems_for_row("A,B,a.example.com,water-curious,2026-09-14,form")
 
     assert problems == ["Line 2: email is empty or not valid"]
 
@@ -121,19 +121,19 @@ def test_find_problems_reports_empty_group() -> None:
 
 
 def test_find_problems_reports_date_in_wrong_format() -> None:
-    problems = problems_for_row("A,B,a@example.com,tea-curious,14/09/2026,form")
+    problems = problems_for_row("A,B,a@example.com,water-curious,14/09/2026,form")
 
     assert problems == ["Line 2: joined_on is not a YYYY-MM-DD date"]
 
 
 def test_find_problems_reports_date_not_in_calendar() -> None:
-    problems = problems_for_row("A,B,a@example.com,tea-curious,2026-02-30,form")
+    problems = problems_for_row("A,B,a@example.com,water-curious,2026-02-30,form")
 
     assert problems == ["Line 2: joined_on is not a YYYY-MM-DD date"]
 
 
 def test_find_problems_reports_empty_consent() -> None:
-    problems = problems_for_row("A,B,a@example.com,tea-curious,2026-09-14,")
+    problems = problems_for_row("A,B,a@example.com,water-curious,2026-09-14,")
 
     assert problems == ["Line 2: consent is empty"]
 
@@ -183,7 +183,7 @@ def subscriber(email: str, joined_on: str) -> Subscriber:
             "first_name": "A",
             "last_name": "B",
             "email": email,
-            "group": "tea-curious",
+            "group": "water-curious",
             "joined_on": joined_on,
             "consent": "form",
         }
@@ -210,13 +210,13 @@ def test_our_rules_reject_a_join_date_after_the_run_date() -> None:
 def test_group_subscribers_orders_groups_by_name() -> None:
     groups = group_subscribers(parse_subscribers(HEADER + THREE_ROWS, TODAY))
 
-    assert list(groups) == ["gift-buyers", "tea-curious"]
+    assert list(groups) == ["gift-buyers", "water-curious"]
 
 
 def test_group_subscribers_puts_people_in_their_group() -> None:
     groups = group_subscribers(parse_subscribers(HEADER + THREE_ROWS, TODAY))
 
-    assert [person.email for person in groups["tea-curious"]] == [
+    assert [person.email for person in groups["water-curious"]] == [
         "a@example.com",
         "e@example.com",
     ]
@@ -228,7 +228,7 @@ def test_group_subscribers_finds_8_in_each_sample_group() -> None:
     assert {name: len(members) for name, members in groups.items()} == {
         "daily-drinkers": 8,
         "gift-buyers": 8,
-        "tea-curious": 8,
+        "water-curious": 8,
     }
 
 
@@ -245,7 +245,7 @@ def test_main_prints_counts_for_good_file(
     main()
 
     assert capsys.readouterr().out == (
-        "Checked 1 subscribers. No problems found.\n- tea-curious: 1\n"
+        "Checked 1 subscribers. No problems found.\n- water-curious: 1\n"
     )
 
 
@@ -345,8 +345,8 @@ def test_recent_subscribers_excludes_day_after_the_run_date() -> None:
 def test_recent_subscribers_keeps_the_file_order() -> None:
     # The later date comes first, so sorting by date would also fail this test.
     text = HEADER + (
-        "A,B,a@example.com,tea-curious,2026-11-20,form\n"
-        "C,D,c@example.com,tea-curious,2026-10-21,form\n"
+        "A,B,a@example.com,water-curious,2026-11-20,form\n"
+        "C,D,c@example.com,water-curious,2026-10-21,form\n"
     )
 
     people = parse_subscribers(text, TODAY)

@@ -11,7 +11,7 @@ from mailroom.subscribers import Subscriber
 # The offer and the delivery areas are marked samples: replace them before any
 # real send.
 PLACEHOLDER_VALUES = {
-    "{{company_address}}": "12 Leaf Lane, Portland, OR 97201",
+    "{{company_address}}": "3-National Park Road, Chaklala Cantt, Rawalpindi, Punjab",
     "{{unsubscribe_url}}": "https://sparkletts.example/unsubscribe",
     "{{offer}}": "[sample offer]",
     "{{delivery_areas}}": "[sample areas]",

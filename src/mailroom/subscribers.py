@@ -20,7 +20,7 @@ from pydantic_core import PydanticCustomError
 FILE_SETTING = "MAILROOM_SUBSCRIBERS_FILE"
 DEFAULT_FILE = Path("data") / "subscribers.csv"
 COLUMNS = ("first_name", "last_name", "email", "group", "joined_on", "consent")
-Group = Literal["daily-drinkers", "gift-buyers", "tea-curious"]
+Group = Literal["daily-drinkers", "gift-buyers", "water-curious"]
 KNOWN_GROUPS: tuple[str, ...] = get_args(Group)
 EMAIL_DOMAIN = "@example.com"  # our rule: addresses must end with this
 
