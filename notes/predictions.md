@@ -36,7 +36,7 @@ change a prediction after the run.
 | 20 | Evidence, not "done" | Not recorded | Preview rule and pull request template added in pull request 12. |
 | 21 | Checks that block | Not recorded | Workflow added in pull request 13. Pull request 15, with a 56-character subject, failed the checks and was closed. |
 | 22 | A reviewer that reads your rules | Not recorded | The review worked on pull request 28 after fixing the app and token problems. It quoted the return type hint rule. Closed without merging. |
-| 23 | A person for risky changes |  | Not run yet. |
+| 23 | A person for risky changes |  | Partly done: no second reviewer, and nothing was made to wait. Owner file added in pull request 35. With the code owner rule briefly on and 0 approvals required, pull requests 36 (sending code) and 37 (issue only) both showed as ready to merge a few seconds later. Neither was merged; both were closed and the old settings restored. |
 | 24 | After the merge | Not recorded | Releases v1.0 and v1.0.1 made. The https rule came first (pull request 20), so the later `http://` change (pull request 27) was blocked. The revert was practised later with a misspelled placeholder: merged in pull request 31, reverted in 32, then the test and rule in 33, released in v1.3. |
 | 25 | A guard for Claude Code | Not recorded | Guard added in pull request 21 and released in v1.1. |
 | 26 | Mailroom guards the studio | Not recorded | In the studio, Mailroom reported the 56-character subject. Studio commits 0e99912 and 5359516. |
