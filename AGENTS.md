@@ -32,6 +32,7 @@ Instructions for AI coding agents working in this repository.
 - `.github/workflows/checks.yml` - the checks GitHub runs on every pull request
 - `.github/workflows/claude-review.yml` - Claude reviews a pull request against `REVIEW.md`; needs the `CLAUDE_CODE_OAUTH_TOKEN` repository secret
 - `issues/` - email issues, such as `issue-01.md`
+- `notes/predictions.md` - the owner's predictions, written before a step is run; never write or change one for them
 - `outbox/` - send plans and records, ignored by Git because they hold subscriber addresses
 - `MAILROOM_SUBSCRIBERS_FILE` - environment variable that sets the subscriber file location (default: `data/subscribers.csv`)
 - `pyproject.toml` - project settings, dependencies and Pyright configuration
