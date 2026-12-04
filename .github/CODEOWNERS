@@ -1,0 +1,7 @@
+# Who must look at a change before it merges, once branch protection requires a
+# review from a code owner. Without that setting, this file only asks.
+# GitHub does not let the author of a pull request approve it.
+
+# The code that sends email.
+/src/mailroom/sender.py @zhdwalayat
+/src/mailroom/resend_sender.py @zhdwalayat

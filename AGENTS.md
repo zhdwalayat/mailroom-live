@@ -29,6 +29,7 @@ Instructions for AI coding agents working in this repository.
 - `.claude/settings.json` - switches on the Claude Code hooks
 - `.claude/hooks/` - `send-guard.mjs` asks `mailroom guard` before an email tool; `check-campaign.mjs` runs `mailroom check` on an email written under `campaigns/`. Both use the installed `mailroom` tool
 - `.github/pull_request_template.md` - what every pull request fills in
+- `.github/CODEOWNERS` - who owns the sending code
 - `.github/workflows/checks.yml` - the checks GitHub runs on every pull request
 - `.github/workflows/claude-review.yml` - Claude reviews a pull request against `REVIEW.md`; needs the `CLAUDE_CODE_OAUTH_TOKEN` repository secret
 - `issues/` - email issues, such as `issue-01.md`
