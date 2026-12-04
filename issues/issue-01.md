@@ -5,7 +5,7 @@ Hi {{first_name}},
 
 You signed up because you want safe, easy drinking water at home. On Monday, Sparkletts home delivery opens in {{delivery_areas}}: the 19 L Big Bottle for your dispenser, brought to your door on the day you choose.
 
-As a founding customer, you get {{offer}}. Change your delivery day whenever you like, and pause any time with one message.
+As a founding customer, you get {{offer}}. Change your delivery day whenever you like, and pause any time with a single message.
 
 [Start my delivery](https://sparkletts.example/delivery)
 
