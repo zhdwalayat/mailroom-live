@@ -8,6 +8,7 @@ import pytest
 from mailroom.checks import check_issue, check_subject
 from mailroom.commands import report as main
 from mailroom.issue import Issue
+from mailroom.send_dates import next_send_date
 from mailroom.subscribers import (
     DEFAULT_FILE,
     FILE_SETTING,
@@ -16,7 +17,6 @@ from mailroom.subscribers import (
     count_emails,
     find_problems,
     group_subscribers,
-    next_send_date,
     parse_subscribers,
     read_file,
     read_subscribers,
@@ -245,7 +245,7 @@ def test_main_prints_counts_for_good_file(
     main()
 
     assert capsys.readouterr().out == (
-        "Checked 1 subscribers. No problems found.\n- water-curious: 1\n"
+        "Checked 1 subscribers. No problems found.\n- water-curious: 1\n" "Gave consent: 1\n"
     )
 
 
@@ -574,3 +574,9 @@ def test_check_issue_reports_a_preview_containing_the_subject_in_capitals() -> N
 
 def test_check_issue_accepts_a_preview_worded_differently() -> None:
     assert check_issue(issue_with_preview("Your first bottle is on its way.")) == []
+
+
+def test_a_subscriber_has_a_full_name() -> None:
+    first = parse_subscribers(read_file(DATA_FILE), TODAY)[0]
+
+    assert first.full_name == "Ayesha Khan"

@@ -1009,3 +1009,148 @@ def test_send_retries_an_email_of_the_plan(
 
     assert len(posts(flaky)) == 25
     assert "Accepted 24 of 24" in capsys.readouterr().out
+
+
+# The Modify changes of the lab. The project owner approved each expected answer.
+
+ISSUE_WITH_A_LONG_PREVIEW = (
+    "Subject: Sparkletts home delivery starts Monday\n"
+    f"Preview: {'x' * 91}\n"
+    "\n"
+    "Hi {{first_name}},\n"
+    "\n"
+    "[Start my delivery](https://sparkletts.example/delivery)\n"
+    "\n"
+    "{{company_address}} - Unsubscribe: {{unsubscribe_url}}\n"
+)
+
+
+def test_cli_without_command_counts_who_gave_consent(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    cli.main([])
+
+    assert "Gave consent: 24" in capsys.readouterr().out.splitlines()
+
+
+def test_subscribers_command_counts_who_joined_since_a_date(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    cli.main(["subscribers", "--since", "2026-10-01", "--run-date", "2026-11-20"])
+
+    assert capsys.readouterr().out == (
+        "12 subscribers joined since 2026-10-01 (run date 2026-11-20).\n"
+    )
+
+
+def test_subscribers_since_counts_someone_who_joined_on_that_date(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    listing = tmp_path / "list.csv"
+    listing.write_text(
+        "first_name,last_name,email,group,joined_on,consent\n"
+        "Sam,Lee,sam.lee@example.com,water-curious,2026-10-21,waitlist form\n",
+        encoding="utf-8",
+    )
+    arguments = ["subscribers", "--since", "2026-10-21", "--run-date", "2026-11-20"]
+
+    cli.main([*arguments, "--subscribers", str(listing)])
+
+    assert capsys.readouterr().out.startswith("1 subscribers joined since 2026-10-21")
+
+
+def test_check_command_shows_the_line_of_a_long_preview(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    issue = tmp_path / "issue.md"
+    issue.write_text(ISSUE_WITH_A_LONG_PREVIEW, encoding="utf-8")
+
+    with pytest.raises(SystemExit):
+        cli.main(["check", str(issue)])
+
+    assert capsys.readouterr().out == (
+        "Line 2: Preview is too long: 91 characters, limit 90\n"
+    )
+
+
+def test_check_command_gives_no_line_for_something_missing(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    issue = tmp_path / "issue.md"
+    text = ISSUE_WITH_A_LONG_PREVIEW.replace("x" * 91, "Your first bottle.")
+    issue.write_text(text.replace("Hi {{", "Dear {{"), encoding="utf-8")
+
+    with pytest.raises(SystemExit):
+        cli.main(["check", str(issue)])
+
+    assert capsys.readouterr().out == (
+        'Greeting is missing: no body line starts with "Hi "\n'
+    )
+
+
+def test_import_strict_stops_at_the_first_rejected_row(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    signups = Path(__file__).parent / "data" / "new-signups.csv"
+
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["import", str(signups), "--run-date", "2026-11-20", "--strict"])
+
+    assert stopped.value.code == 1
+    assert capsys.readouterr().out == (
+        "Line 2: accepted\nLine 3: rejected: email is empty or not valid\n"
+    )
+
+
+@pytest.mark.usefixtures("server", "waits")
+def test_send_from_plan_stops_at_an_edited_subject_that_is_too_long(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    dry_run(FIRST_ISSUE)
+    plan_file = tmp_path / "outbox" / "plan.json"
+    plan = cast(PlanFile, json.loads(plan_file.read_text(encoding="utf-8")))
+    plan["entries"][0]["subject"] = "x" * 60
+    plan_file.write_text(json.dumps(plan), encoding="utf-8")
+    capsys.readouterr()
+    practice = PracticeServer()
+
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["send", "--from-plan"], httpx.MockTransport(practice.answer))
+
+    assert stopped.value.code == 1
+    assert capsys.readouterr().out == (
+        "Entry 1: Subject is too long: 60 characters, limit 50\n"
+    )
+    assert posts(practice) == []
+
+
+@pytest.mark.usefixtures("server", "waits")
+def test_send_from_an_unedited_plan_sends_like_a_normal_send(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    normal, planned = PracticeServer(), PracticeServer()
+    send_whole_plan(normal)
+    dry_run(FIRST_ISSUE)
+
+    cli.main(["send", "--from-plan"], httpx.MockTransport(planned.answer))
+
+    assert len(posts(planned)) == 24
+    assert keys(planned) == keys(normal)
+    assert [post.content for post in posts(planned)] == [
+        post.content for post in posts(normal)
+    ]
+
+
+@pytest.mark.usefixtures("server", "waits")
+def test_send_one_shows_each_retry_and_its_wait(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    send_one(FlakyServer(500, 500))
+
+    lines = capsys.readouterr().out.splitlines()
+    assert "Try 1 failed, waiting 0.5 s" in lines
+    assert "Try 2 failed, waiting 1.0 s" in lines

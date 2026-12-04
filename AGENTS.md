@@ -12,7 +12,8 @@ Instructions for AI coding agents working in this repository.
 ## Layout
 
 - `src/mailroom/` - package source code, one module per job:
-  - `subscribers.py` - the `Subscriber` Pydantic model, the subscriber list and dates
+  - `subscribers.py` - the `Subscriber` Pydantic model, the subscriber list and counts by date
+  - `send_dates.py` - works out the next send date
   - `issue.py` - the `Issue` class: an email issue and its parts
   - `checks.py` - the email rules
   - `guard.py` - decides whether a Claude Code tool call may send its email
@@ -46,9 +47,11 @@ Instructions for AI coding agents working in this repository.
 | Install dependencies | `uv sync` |
 | Run the program | `uv run mailroom` |
 | Check an email issue | `uv run mailroom check <issue file>` |
-| Check a sign-up file | `uv run mailroom import <file>` |
+| Check a sign-up file | `uv run mailroom import <file>`, with `--strict` to stop at the first rejected row |
+| Count who joined since a date | `uv run mailroom subscribers --since YYYY-MM-DD --run-date YYYY-MM-DD` |
 | Plan a send without sending | `uv run mailroom send <issue file> --dry-run --run-date YYYY-MM-DD` |
 | Send the plan to the practice server | `uv run mailroom send <issue file> --run-date YYYY-MM-DD --at-once 5` |
+| Check and send the saved plan | `uv run mailroom send --from-plan` |
 | Report on the last send | `uv run mailroom report` |
 | Use another subscriber file | `uv run mailroom report --subscribers <file>` |
 | Guard a Claude Code tool call | `uv run mailroom guard` (reads JSON from standard input) |
@@ -73,9 +76,11 @@ Instructions for AI coding agents working in this repository.
 - Handle each status on purpose. Never retry a 4xx, except 429 (too many requests).
 - Retry only what can succeed later, and every send has an idempotency key.
 - Send with a limit on how many at once.
+- Mailroom sends with `httpx`, in `sender.py`, because the retries, the limit on how many run at once and the idempotency keys are there. `resend_sender.py` is kept only for comparison; it does not retry.
 - Every change goes on a branch and arrives as a pull request.
 - A pull request shows its evidence: fill in `.github/pull_request_template.md` with the real output of the commands.
 - The checks must pass before a merge. `main` is protected: a pull request and the passing `checks` workflow are required.
+- An email issue must not promise a price.
 - Reviewers read `REVIEW.md`.
 - Add dependencies with `uv add <package>`, or `uv add --dev <package>` for development tools.
 - Do not edit `uv.lock` by hand.

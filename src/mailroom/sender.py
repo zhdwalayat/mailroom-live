@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import os
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Self, cast
 
@@ -187,15 +188,24 @@ def _send_request(
     )
 
 
+# Told the number of the try that failed and the seconds before the next one.
+OnRetry = Callable[[int, float], None]
+
+
 def post_email(
-    client: httpx.Client, to: str, subject: str, text: str, key: str
+    client: httpx.Client,
+    to: str,
+    subject: str,
+    text: str,
+    key: str,
+    on_retry: OnRetry | None = None,
 ) -> Answer:
     """Ask the server to send one email, trying again only if that can help.
 
     Every try carries the same key, so the email is sent at most once.
     """
     request = _send_request(client, to, subject, text, key)
-    for wait in RETRY_WAITS:
+    for number, wait in enumerate(RETRY_WAITS, start=1):
         try:
             response = client.send(request)
         except LATER_ERRORS:
@@ -205,6 +215,8 @@ def post_email(
         else:
             if not can_succeed_later(response.status_code):
                 return _read(response)
+        if on_retry:
+            on_retry(number, wait)
         time.sleep(wait)
     return _ask(client, request)  # the last try: its answer or error stands
 
@@ -215,7 +227,11 @@ def get_email(client: httpx.Client, email_id: str) -> Answer:
 
 
 def send_in_turn(
-    client: httpx.Client, entries: list[Entry], latency: float, issue_name: str
+    client: httpx.Client,
+    entries: list[Entry],
+    latency: float,
+    issue_name: str,
+    on_retry: OnRetry | None = None,
 ) -> list[Answer]:
     """Send the entries one by one, waiting latency seconds before each request."""
     answers: list[Answer] = []
@@ -223,7 +239,9 @@ def send_in_turn(
         time.sleep(latency)
         key = idempotency_key(issue_name, entry.to)
         try:
-            answer = post_email(client, entry.to, entry.subject, entry.text, key)
+            answer = post_email(
+                client, entry.to, entry.subject, entry.text, key, on_retry
+            )
             answers.append(answer)
         except ServerError as error:
             unanswered = [None] * (len(entries) - len(answers))
@@ -244,9 +262,11 @@ def open_async_client(
     )
 
 
-async def _post_at_once(client: httpx.AsyncClient, request: httpx.Request) -> Answer:
+async def _post_at_once(
+    client: httpx.AsyncClient, request: httpx.Request, on_retry: OnRetry | None
+) -> Answer:
     """Like post_email, without blocking the other sends while it waits."""
-    for wait in RETRY_WAITS:
+    for number, wait in enumerate(RETRY_WAITS, start=1):
         try:
             response = await client.send(request)
         except LATER_ERRORS:
@@ -256,6 +276,8 @@ async def _post_at_once(client: httpx.AsyncClient, request: httpx.Request) -> An
         else:
             if not can_succeed_later(response.status_code):
                 return _read(response)
+        if on_retry:
+            on_retry(number, wait)
         await asyncio.sleep(wait)
     try:
         return _read(await client.send(request))
@@ -269,6 +291,7 @@ async def send_at_once(
     latency: float,
     limit: int,
     issue_name: str,
+    on_retry: OnRetry | None = None,
 ) -> list[Answer]:
     """Send the entries with at most limit in progress, answers in the plan's order.
 
@@ -283,7 +306,7 @@ async def send_at_once(
             await asyncio.sleep(latency)
             key = idempotency_key(issue_name, entry.to)
             request = _send_request(client, entry.to, entry.subject, entry.text, key)
-            answers[position] = await _post_at_once(client, request)
+            answers[position] = await _post_at_once(client, request, on_retry)
 
     try:
         async with asyncio.TaskGroup() as group:

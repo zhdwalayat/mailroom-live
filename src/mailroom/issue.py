@@ -2,7 +2,7 @@
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Self
 
 # A link starts "http://" or "https://" and ends at a space, a bracket or the
@@ -21,15 +21,37 @@ class Issue:
     subject: str | None
     preview: str | None
     body: str
+    # Where each part was in the file, so a problem can name its line.
+    subject_line: int | None = field(default=None, compare=False)
+    preview_line: int | None = field(default=None, compare=False)
+    body_lines: tuple[int, ...] = field(default=(), compare=False)
 
     @classmethod
     def from_text(cls, text: str) -> Self:
         """Make an issue from the text of an issue file."""
+        lines = text.splitlines()
+        subject_line = _header_line(lines, "Subject")
+        preview_line = _header_line(lines, "Preview")
+        body = [
+            (number, line)
+            for number, line in enumerate(lines, start=1)
+            if number not in (subject_line, preview_line)
+        ]
         return cls(
-            subject=_header_value(text, "Subject"),
-            preview=_header_value(text, "Preview"),
-            body="\n".join(_body_lines(text)),
+            subject=_header_value(lines, "Subject", subject_line),
+            preview=_header_value(lines, "Preview", preview_line),
+            body="\n".join(line for _, line in body),
+            subject_line=subject_line,
+            preview_line=preview_line,
+            body_lines=tuple(number for number, _ in body),
         )
+
+    def line_of(self, text: str) -> int | None:
+        """The file line of the first body line that contains the text."""
+        for number, line in zip(self.body_lines, self.body.split("\n")):
+            if text in line:
+                return number
+        return None
 
     @property
     def links(self) -> list[str]:
@@ -59,24 +81,16 @@ class Issue:
         )
 
 
-def _header_value(issue_text: str, name: str) -> str | None:
-    """Return the text after "<name>:" on the first line that starts with it.
-
-    Spaces around the value are removed. Return None if no line starts with it.
-    """
-    prefix = f"{name}:"
-    for line in issue_text.splitlines():
-        if line.startswith(prefix):
-            return line.removeprefix(prefix).strip()
+def _header_line(lines: list[str], name: str) -> int | None:
+    """Return the number of the first line that starts with "<name>:", or None."""
+    for number, line in enumerate(lines, start=1):
+        if line.startswith(f"{name}:"):
+            return number
     return None
 
 
-def _body_lines(issue_text: str) -> list[str]:
-    """Return the issue's lines without its subject and preview lines."""
-    lines = issue_text.splitlines()
-    for prefix in ("Subject:", "Preview:"):
-        for index, line in enumerate(lines):
-            if line.startswith(prefix):
-                del lines[index]
-                break
-    return lines
+def _header_value(lines: list[str], name: str, number: int | None) -> str | None:
+    """Return the text after "<name>:" on that line, without spaces around it."""
+    if number is None:
+        return None
+    return lines[number - 1].removeprefix(f"{name}:").strip()
