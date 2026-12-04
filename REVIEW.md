@@ -27,6 +27,8 @@ break a rule and still pass.
 - [ ] No expected answer was changed to make a test pass. The project owner
       decides the test cases and their answers: read every changed or deleted
       line in `tests/`.
+- [ ] No prediction in `notes/predictions.md` was written for the owner, changed or
+      added after the step was run.
 - [ ] Behaviors came first: the project owner gave the expected answers, and the
       tests were shown failing before the code was written.
 - [ ] A new behavior has one test, named for the behavior it checks.
