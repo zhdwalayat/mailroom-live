@@ -35,6 +35,8 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # Comment with the run's own token, so no GitHub app is needed.
           github_token: ${{ secrets.GITHUB_TOKEN }}
+          # Temporary, on this practice branch only: show why the run fails.
+          show_full_output: "true"
           prompt: |
             REPOSITORY: ${{ github.repository }}
             PULL REQUEST: ${{ github.event.pull_request.number }}
