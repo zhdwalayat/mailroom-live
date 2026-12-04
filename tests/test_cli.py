@@ -380,6 +380,14 @@ def test_send_dry_run_greets_the_first_entry_by_name(
     assert "Hi Ayesha" in first_issue_plan["entries"][0]["text"]
 
 
+def test_send_dry_run_fills_in_the_sparkletts_company_address(
+    first_issue_plan: PlanFile,
+) -> None:
+    address = "3-National Park Road, Chaklala Cantt, Rawalpindi, Punjab"
+
+    assert address in first_issue_plan["entries"][0]["text"]
+
+
 def test_send_writes_no_plan_when_the_issue_fails_the_check(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -694,7 +702,7 @@ def test_report_counts_8_emails_in_each_group(report_after_a_full_send: str) -> 
 
     assert "- daily-drinkers: 8" in lines
     assert "- gift-buyers: 8" in lines
-    assert "- tea-curious: 8" in lines
+    assert "- water-curious: 8" in lines
 
 
 def test_report_shows_no_failures_after_a_good_send(

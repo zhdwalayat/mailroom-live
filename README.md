@@ -58,7 +58,7 @@ Output:
 Checked 24 subscribers. No problems found.
 - daily-drinkers: 8
 - gift-buyers: 8
-- tea-curious: 8
+- water-curious: 8
 ```
 
 ## Use your own list
@@ -175,7 +175,7 @@ the server accepted in each group:
 Accepted by the server, by group:
 - daily-drinkers: 8
 - gift-buyers: 8
-- tea-curious: 8
+- water-curious: 8
 No failures.
 ```
 
@@ -332,7 +332,7 @@ each line:
 
 ```csv
 first_name,last_name,email,group,joined_on,consent
-Ayesha,Khan,ayesha.khan@example.com,tea-curious,2026-09-14,waitlist form
+Ayesha,Khan,ayesha.khan@example.com,water-curious,2026-09-14,waitlist form
 ```
 
 | Column | Meaning | Checked |
@@ -340,7 +340,7 @@ Ayesha,Khan,ayesha.khan@example.com,tea-curious,2026-09-14,waitlist form
 | `first_name` | First name | Column must exist |
 | `last_name` | Last name | Column must exist |
 | `email` | Email address | Filled, valid-looking, ending in `@example.com` and not repeated (capitals ignored) |
-| `group` | Subscriber group | One of `daily-drinkers`, `gift-buyers` or `tea-curious` |
+| `group` | Subscriber group | One of `daily-drinkers`, `gift-buyers` or `water-curious` |
 | `joined_on` | Date joined | A real date written as `YYYY-MM-DD`, not after today |
 | `consent` | How the person agreed to be contacted | Not empty |
 
